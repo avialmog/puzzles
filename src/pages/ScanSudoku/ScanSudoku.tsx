@@ -16,6 +16,7 @@ import { countSolutions, solveOne } from '../../domain/sudoku/solver'
 import type { Grid, Puzzle } from '../../domain/sudoku/types'
 import { emptyGrid } from '../../domain/sudoku/types'
 import { createDigitWorker, PSM } from '../../shared/scan/ocr'
+import { cellKey, nextUnread } from './unreadCells'
 import BackLink from '../../shared/nav/BackLink'
 import sudokuStyles from '../Sudoku/Sudoku.module.css'
 import styles from '../../shared/scan/ScanUpload.module.css'
@@ -30,14 +31,12 @@ const UPSCALE = 2
 const INK_THRESHOLD = 0.025
 
 type Status = 'upload' | 'corners' | 'scanning' | 'review' | 'error'
-type Validation = { kind: 'none' } | { kind: 'unsolvable' } | { kind: 'multiple'; puzzle: Puzzle } | { kind: 'unique'; puzzle: Puzzle }
+type Validation = { kind: 'none' } | { kind: 'unresolved' } | { kind: 'unsolvable' } | { kind: 'multiple'; puzzle: Puzzle } | { kind: 'unique'; puzzle: Puzzle }
 
 function parseDigit(text: string): number {
   const match = text.match(/[1-9]/)
   return match ? Number(match[0]) : 0
 }
-
-const cellKey = (r: number, c: number) => `${r}-${c}`
 
 function countClues(grid: Grid): number {
   return grid.reduce((sum, row) => sum + row.filter((v) => v !== 0).length, 0)
@@ -55,6 +54,13 @@ function ScanSudoku() {
   const [resultGrid, setResultGrid] = useState<Grid | null>(null)
   /** Cells that held ink OCR could not read — marked so they are not mistaken for empty. */
   const [unread, setUnread] = useState<Set<string>>(new Set())
+  /**
+   * The photo of each cell that had ink in it, keyed by cell.
+   *
+   * The answer to an unread cell is sitting in the picture the user already took. Showing
+   * it beside the keypad turns "go find which square the app meant" into reading a digit.
+   */
+  const [cellImages, setCellImages] = useState<Record<string, string>>({})
   const [selected, setSelected] = useState<{ r: number; c: number } | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [validation, setValidation] = useState<Validation>({ kind: 'none' })
@@ -139,6 +145,8 @@ function ScanSudoku() {
     setStatus('corners')
     setErrorMessage(null)
     setUnread(new Set())
+    setCellImages({})
+    setSelected(null)
   }
 
   async function handleScan() {
@@ -167,6 +175,7 @@ function ScanSudoku() {
 
       const grid = emptyGrid()
       const missed = new Set<string>()
+      const images: Record<string, string> = {}
       let done = 0
 
       for (let r = 0; r < GRID_SIZE; r++) {
@@ -178,6 +187,10 @@ function ScanSudoku() {
           if (ratio < INK_THRESHOLD) {
             grid[r][c] = 0
           } else {
+            // Kept for every cell we attempt, not just the ones that fail: a wrong digit
+            // needs checking against the photo just as much as a missing one does.
+            images[cellKey(r, c)] = pixelBufferToCanvas(cell).toDataURL('image/png')
+
             const glyph = isolateGlyph(binarize(cropMargin(cell)))
 
             if (!glyph) {
@@ -206,7 +219,10 @@ function ScanSudoku() {
       await Promise.all([strict.terminate(), loose.terminate()])
       setResultGrid(grid)
       setUnread(missed)
+      setCellImages(images)
       setValidation({ kind: 'none' })
+      // Open on the first cell needing attention, so the work starts already pointed at it.
+      setSelected(nextUnread(missed, null, GRID_SIZE))
       setStatus('review')
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err))
@@ -223,20 +239,34 @@ function ScanSudoku() {
     const next = resultGrid.map((row) => [...row])
     next[selected.r][selected.c] = d
     setResultGrid(next)
+    setValidation({ kind: 'none' })
+
     // The player has now looked at this cell and said what is in it, including when they
     // say it is empty, so the warning has done its job.
-    setUnread((prev) => {
-      const key = cellKey(selected.r, selected.c)
-      if (!prev.has(key)) return prev
-      const copy = new Set(prev)
-      copy.delete(key)
-      return copy
-    })
-    setValidation({ kind: 'none' })
+    const key = cellKey(selected.r, selected.c)
+    if (!unread.has(key)) return
+
+    const remaining = new Set(unread)
+    remaining.delete(key)
+    setUnread(remaining)
+    // Step to the next cell that still needs an answer, so a run of them is one tap each.
+    const following = nextUnread(remaining, selected, GRID_SIZE)
+    if (following) setSelected(following)
+  }
+
+  function handleGoToUnread() {
+    setSelected(nextUnread(unread, selected, GRID_SIZE))
   }
 
   function handleValidate() {
     if (!resultGrid) return
+    // Checking now would describe a puzzle that is missing clues. "One solution" about the
+    // wrong grid is worse than no answer, because it reads as confirmation.
+    if (unread.size > 0) {
+      setValidation({ kind: 'unresolved' })
+      setSelected(nextUnread(unread, null, GRID_SIZE))
+      return
+    }
     const count = countSolutions(resultGrid, 2)
     if (count === 0) {
       setValidation({ kind: 'unsolvable' })
@@ -326,9 +356,12 @@ function ScanSudoku() {
         <>
           <p className={styles.hint}>{t('scanSudoku.reviewHint')}</p>
           {unread.size > 0 && (
-            <p className={`${styles.validationBox} ${styles.warn}`}>
-              {t('scanSudoku.unreadHint', { count: unread.size })}
-            </p>
+            <div className={`${styles.validationBox} ${styles.warn}`}>
+              <p>{t('scanSudoku.unreadHint', { count: unread.size })}</p>
+              <button type="button" className={styles.button} onClick={handleGoToUnread}>
+                {t('scanSudoku.goToUnread')}
+              </button>
+            </div>
           )}
 
           <div className={sudokuStyles.grid}>
@@ -358,6 +391,27 @@ function ScanSudoku() {
             )}
           </div>
 
+          {selected && (
+            <div className={styles.cellInspector}>
+              {cellImages[cellKey(selected.r, selected.c)] ? (
+                <>
+                  <img
+                    className={styles.cellZoom}
+                    src={cellImages[cellKey(selected.r, selected.c)]}
+                    alt={t('scanSudoku.cellPhotoAlt', { row: selected.r + 1, col: selected.c + 1 })}
+                  />
+                  <p className={styles.cellZoomLabel}>
+                    {unread.has(cellKey(selected.r, selected.c))
+                      ? t('scanSudoku.cellPhotoUnread')
+                      : t('scanSudoku.cellPhotoCheck')}
+                  </p>
+                </>
+              ) : (
+                <p className={styles.cellZoomLabel}>{t('scanSudoku.cellPhotoBlank')}</p>
+              )}
+            </div>
+          )}
+
           <div className={sudokuStyles.numpad}>
             {Array.from({ length: 9 }, (_, i) => i + 1).map((d) => (
               <button key={d} type="button" className={sudokuStyles.numButton} onClick={() => handleReviewDigit(d)}>
@@ -369,6 +423,9 @@ function ScanSudoku() {
             </button>
           </div>
 
+          {validation.kind === 'unresolved' && (
+            <p className={`${styles.validationBox} ${styles.warn}`}>{t('scanSudoku.validation.unresolved')}</p>
+          )}
           {validation.kind === 'unsolvable' && (
             <p className={`${styles.validationBox} ${styles.fail}`}>{t('scanSudoku.validation.unsolvable')}</p>
           )}

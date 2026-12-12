@@ -113,9 +113,15 @@
     "validation": {
       "unsolvable": "This doesn't look solvable — please check the digits above and try again.",
       "multiple": "This has more than one valid solution — a digit may have been missed. You can still play it.",
-      "unique": "Looks good — uniquely solvable!"
+      "unique": "Looks good — uniquely solvable!",
+      "unresolved": "Resolve the cells marked in yellow first. Checking now would describe a puzzle with clues missing, and \"one solution\" about the wrong grid reads as confirmation."
     },
-    "unreadHint": "{{count}} cells could not be read and are marked in yellow. Check them against the puzzle and fill them in."
+    "unreadHint": "{{count}} cells could not be read and are marked in yellow. Check them against the puzzle and fill them in.",
+    "goToUnread": "Take me to the next unread cell",
+    "cellPhotoUnread": "This is the photo of that cell. Tap the digit you can see — or ⌫ if it is empty.",
+    "cellPhotoCheck": "This is the photo of that cell. If the digit differs, tap the right one.",
+    "cellPhotoBlank": "This cell was read as empty — no ink was found in it.",
+    "cellPhotoAlt": "The cell at row {{row}}, column {{col}}, as photographed"
   },
   "scanCrossword": {
     "title": "Scan a Crossword",

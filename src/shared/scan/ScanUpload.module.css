@@ -130,3 +130,36 @@
   );
   box-shadow: inset 0 0 0 2px #e0a800;
 }
+
+/*
+ * The photo of whichever cell is selected, shown between the grid and the keypad.
+ *
+ * An unread cell is one where the answer is in the picture the user already took and the
+ * app threw it away. Enlarging the pixels it gave up on turns a hunt across the grid into
+ * reading one digit. It stays visible for cells that did read, too, so a wrong digit can
+ * be checked against the same source.
+ */
+.cellInspector {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto 16px;
+  max-width: 400px;
+}
+
+.cellZoom {
+  width: 96px;
+  height: 96px;
+  image-rendering: pixelated;
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.cellZoomLabel {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted, var(--text));
+  text-align: center;
+}
