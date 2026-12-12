@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { cellBounds, extractCell, type Point } from '../../shared/imageProcessing/imageProcessing'
+import { binarize, cellBounds, cropMargin, extractCell, type Point } from '../../shared/imageProcessing/imageProcessing'
 import {
   detectGridSizeFromImage,
   warpFromImage,
@@ -174,7 +174,7 @@ function ScanWordSearch() {
         for (let c = 0; c < gridSize; c++) {
           const bounds = cellBounds(warpSize, gridSize, r, c)
           const cell = extractCell(warped, bounds)
-          const cellCanvas = pixelBufferToCanvas(cell)
+          const cellCanvas = pixelBufferToCanvas(binarize(cropMargin(cell)))
           const upscaled = upscaleCanvas(cellCanvas, 4)
           const result = await worker.recognize(upscaled)
           grid[r][c] = firstLetterOf(result.data.text, language) || '?'

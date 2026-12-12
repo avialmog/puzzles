@@ -114,3 +114,19 @@
 .validationBox.fail {
   color: #d1453b;
 }
+
+/*
+ * A cell that had ink in it but that OCR could not turn into a character.
+ * Without this it renders as an empty cell, which is exactly how a genuinely empty
+ * cell renders — so a missed digit looks like part of the puzzle.
+ */
+.unreadCell {
+  background: repeating-linear-gradient(
+    -45deg,
+    #fff4d6,
+    #fff4d6 5px,
+    #ffe8ae 5px,
+    #ffe8ae 10px
+  );
+  box-shadow: inset 0 0 0 2px #e0a800;
+}

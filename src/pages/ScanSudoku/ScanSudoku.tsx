@@ -1,12 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import {
-  cellBounds,
-  extractCell,
-  inkRatio,
-  type Point,
-} from '../../shared/imageProcessing/imageProcessing'
+import { binarize, cellBounds, cropMargin, extractCell, inkRatio, type Point } from '../../shared/imageProcessing/imageProcessing'
 import { pixelBufferToCanvas, upscaleCanvas, warpFromImage } from '../../shared/imageProcessing/canvasHelpers'
 import { countSolutions, solveOne } from '../../domain/sudoku/solver'
 import type { Grid, Puzzle } from '../../domain/sudoku/types'
@@ -33,6 +28,8 @@ function parseDigit(text: string): number {
   return match ? Number(match[0]) : 0
 }
 
+const cellKey = (r: number, c: number) => `${r}-${c}`
+
 function countClues(grid: Grid): number {
   return grid.reduce((sum, row) => sum + row.filter((v) => v !== 0).length, 0)
 }
@@ -47,6 +44,8 @@ function ScanSudoku() {
   const [corners, setCorners] = useState<Point[]>([])
   const [progress, setProgress] = useState(0)
   const [resultGrid, setResultGrid] = useState<Grid | null>(null)
+  /** Cells that held ink OCR could not read — marked so they are not mistaken for empty. */
+  const [unread, setUnread] = useState<Set<string>>(new Set())
   const [selected, setSelected] = useState<{ r: number; c: number } | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [validation, setValidation] = useState<Validation>({ kind: 'none' })
@@ -130,6 +129,7 @@ function ScanSudoku() {
     setCorners([])
     setStatus('corners')
     setErrorMessage(null)
+    setUnread(new Set())
   }
 
   async function handleScan() {
@@ -150,6 +150,7 @@ function ScanSudoku() {
       const worker = await createDigitWorker('123456789')
 
       const grid = emptyGrid()
+      const missed = new Set<string>()
       let done = 0
 
       for (let r = 0; r < GRID_SIZE; r++) {
@@ -161,10 +162,15 @@ function ScanSudoku() {
           if (ratio < INK_THRESHOLD) {
             grid[r][c] = 0
           } else {
-            const cellCanvas = pixelBufferToCanvas(cell)
+            const cellCanvas = pixelBufferToCanvas(binarize(cropMargin(cell)))
             const upscaled = upscaleCanvas(cellCanvas, UPSCALE)
             const result = await worker.recognize(upscaled)
             grid[r][c] = parseDigit(result.data.text)
+
+            // There was ink here and OCR made nothing of it. Storing 0 is right — we do
+            // not know the digit — but 0 also means "empty", so without marking the cell
+            // a missed digit is invisible and the player plays a different puzzle.
+            if (grid[r][c] === 0) missed.add(cellKey(r, c))
           }
 
           done++
@@ -174,6 +180,7 @@ function ScanSudoku() {
 
       await worker.terminate()
       setResultGrid(grid)
+      setUnread(missed)
       setValidation({ kind: 'none' })
       setStatus('review')
     } catch (err) {
@@ -191,6 +198,15 @@ function ScanSudoku() {
     const next = resultGrid.map((row) => [...row])
     next[selected.r][selected.c] = d
     setResultGrid(next)
+    // The player has now looked at this cell and said what is in it, including when they
+    // say it is empty, so the warning has done its job.
+    setUnread((prev) => {
+      const key = cellKey(selected.r, selected.c)
+      if (!prev.has(key)) return prev
+      const copy = new Set(prev)
+      copy.delete(key)
+      return copy
+    })
     setValidation({ kind: 'none' })
   }
 
@@ -284,6 +300,11 @@ function ScanSudoku() {
       {status === 'review' && resultGrid && (
         <>
           <p className={styles.hint}>{t('scanSudoku.reviewHint')}</p>
+          {unread.size > 0 && (
+            <p className={`${styles.validationBox} ${styles.warn}`}>
+              {t('scanSudoku.unreadHint', { count: unread.size })}
+            </p>
+          )}
 
           <div className={sudokuStyles.grid}>
             {resultGrid.map((row, r) =>
@@ -291,6 +312,7 @@ function ScanSudoku() {
                 const isSelected = selected?.r === r && selected?.c === c
                 const classNames = [
                   sudokuStyles.cell,
+                  unread.has(cellKey(r, c)) ? styles.unreadCell : '',
                   isSelected ? sudokuStyles.selected : '',
                   c % 3 === 2 && c !== 8 ? sudokuStyles.boxRight : '',
                   r % 3 === 2 && r !== 8 ? sudokuStyles.boxBottom : '',

@@ -32,18 +32,44 @@
     "subtitle": "Pick a puzzle to play",
     "solved": "Solved: {{count}}",
     "modes": {
-      "wordScramble": { "title": "Word Scramble", "desc": "Unscramble the letters to find the word" },
-      "sudoku": { "title": "Sudoku", "desc": "Classic number logic puzzle" },
-      "wordSearch": { "title": "Word Search", "desc": "Find hidden words in a grid of letters" },
-      "crossword": { "title": "Crossword", "desc": "Scan a crossword (any style - regular, Italian, challenge) and solve the clues with AI" },
-      "arrowCrossword": { "title": "Arrow Crossword", "desc": "Scan a Scandinavian-style crossword with clues embedded in the grid" },
-      "codeword": { "title": "Codeword", "desc": "Scan a number-substitution cipher crossword and solve it with AI" }
+      "wordScramble": {
+        "title": "Word Scramble",
+        "desc": "Unscramble the letters to find the word"
+      },
+      "sudoku": {
+        "title": "Sudoku",
+        "desc": "Classic number logic puzzle"
+      },
+      "wordSearch": {
+        "title": "Word Search",
+        "desc": "Find hidden words in a grid of letters"
+      },
+      "crossword": {
+        "title": "Crossword",
+        "desc": "Scan a crossword (any style - regular, Italian, challenge) and solve the clues with AI"
+      },
+      "arrowCrossword": {
+        "title": "Arrow Crossword",
+        "desc": "Scan a Scandinavian-style crossword with clues embedded in the grid"
+      },
+      "codeword": {
+        "title": "Codeword",
+        "desc": "Scan a number-substitution cipher crossword and solve it with AI"
+      }
     }
   },
   "sudoku": {
     "title": "Sudoku",
-    "difficulty": { "easy": "Easy", "medium": "Medium", "hard": "Hard" },
-    "status": { "solved": "Solved!", "revealed": "Solution revealed", "clues": "{{count}} clues" }
+    "difficulty": {
+      "easy": "Easy",
+      "medium": "Medium",
+      "hard": "Hard"
+    },
+    "status": {
+      "solved": "Solved!",
+      "revealed": "Solution revealed",
+      "clues": "{{count}} clues"
+    }
   },
   "wordScramble": {
     "title": "Word Scramble",
@@ -60,7 +86,11 @@
   },
   "wordSearch": {
     "title": "Word Search",
-    "categories": { "Animals": "Animals", "Space": "Space", "Kitchen": "Kitchen" },
+    "categories": {
+      "Animals": "Animals",
+      "Space": "Space",
+      "Kitchen": "Kitchen"
+    },
     "find": "Find:",
     "allFound": "All words found!",
     "foundCount": "{{found}} / {{total}} found"
@@ -84,7 +114,8 @@
       "unsolvable": "This doesn't look solvable — please check the digits above and try again.",
       "multiple": "This has more than one valid solution — a digit may have been missed. You can still play it.",
       "unique": "Looks good — uniquely solvable!"
-    }
+    },
+    "unreadHint": "{{count}} cells could not be read and are marked in yellow. Check them against the puzzle and fill them in."
   },
   "scanCrossword": {
     "title": "Scan a Crossword",

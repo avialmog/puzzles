@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { cellBounds, extractCell, inkRatio, type Point } from '../../shared/imageProcessing/imageProcessing'
+import { binarize, cellBounds, cropMargin, extractCell, inkRatio, type Point } from '../../shared/imageProcessing/imageProcessing'
 import {
   detectGridSizeFromImage,
   warpFromImage,
@@ -190,7 +190,7 @@ function ScanArrowCrossword() {
           if (!next[r][c]) continue
           const bounds = cellBounds(warpSize, gridSize, r, c)
           const cell = extractCell(warped, bounds)
-          const cellCanvas = pixelBufferToCanvas(cell)
+          const cellCanvas = pixelBufferToCanvas(binarize(cropMargin(cell)))
           const upscaled = upscaleCanvas(cellCanvas, 4)
           const result = await worker.recognize(upscaled)
           const text = result.data.text.replace(/\s+/g, ' ').trim()

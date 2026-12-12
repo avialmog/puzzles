@@ -181,6 +181,104 @@ export function inkRatio(buffer: PixelBuffer, threshold = 128, marginRatio = 0.1
   return total === 0 ? 0 : dark / total
 }
 
+function luminanceAt(buffer: PixelBuffer, index: number): number {
+  return 0.299 * buffer.data[index] + 0.587 * buffer.data[index + 1] + 0.114 * buffer.data[index + 2]
+}
+
+/**
+ * Drops a border off every side of a cell.
+ *
+ * `inkRatio` has always ignored this margin, because that is where the grid lines live —
+ * but OCR was being handed the whole cell, lines and all. A 3x3 box separator is a thick
+ * vertical bar sitting right next to the digit, and to a single-character recogniser
+ * that is a competing glyph. The two stages have to agree on which pixels are the cell.
+ */
+export function cropMargin(buffer: PixelBuffer, marginRatio = 0.12): PixelBuffer {
+  const margin = Math.round(Math.min(buffer.width, buffer.height) * marginRatio)
+  const width = Math.max(1, buffer.width - 2 * margin)
+  const height = Math.max(1, buffer.height - 2 * margin)
+  const data = new Uint8ClampedArray(width * height * 4)
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const si = ((y + margin) * buffer.width + (x + margin)) * 4
+      const di = (y * width + x) * 4
+      data[di] = buffer.data[si]
+      data[di + 1] = buffer.data[si + 1]
+      data[di + 2] = buffer.data[si + 2]
+      data[di + 3] = buffer.data[si + 3]
+    }
+  }
+
+  return { width, height, data }
+}
+
+/**
+ * Otsu's method: the luminance cut that best separates a picture into two groups.
+ *
+ * A fixed cut would be enough for a screenshot, where the page is white. It is not
+ * enough for a photograph of newsprint, where one corner can be in shadow and an entire
+ * cell would go black under a global threshold. Each cell is one background and at most
+ * one glyph, which is exactly the two-peak case Otsu is for.
+ */
+export function otsuThreshold(buffer: PixelBuffer): number {
+  const histogram = new Array(256).fill(0)
+  const pixels = buffer.width * buffer.height
+  for (let i = 0; i < pixels * 4; i += 4) histogram[Math.round(luminanceAt(buffer, i))]++
+
+  let sum = 0
+  for (let v = 0; v < 256; v++) sum += v * histogram[v]
+
+  let sumBackground = 0
+  let countBackground = 0
+  let best = 0
+  let bestVariance = -1
+
+  for (let v = 0; v < 256; v++) {
+    countBackground += histogram[v]
+    if (countBackground === 0) continue
+    const countForeground = pixels - countBackground
+    if (countForeground === 0) break
+
+    sumBackground += v * histogram[v]
+    const meanBackground = sumBackground / countBackground
+    const meanForeground = (sum - sumBackground) / countForeground
+    const variance = countBackground * countForeground * (meanBackground - meanForeground) ** 2
+
+    if (variance > bestVariance) {
+      bestVariance = variance
+      best = v
+    }
+  }
+
+  // `best` is the last level belonging to the darker group, and callers test `lum < cut`,
+  // so the cut has to sit one level above it or the darkest pixels come out white.
+  return best + 1
+}
+
+/**
+ * Flattens a cell to pure black on pure white, at a threshold taken from the cell itself
+ * unless one is given.
+ *
+ * Printed and on-screen puzzles shade cells and tint their digits — the test image has
+ * slate-blue numerals on pale blue. Tesseract is trained on black ink on white paper, so
+ * handing it the colour costs accuracy for nothing.
+ */
+export function binarize(buffer: PixelBuffer, threshold?: number): PixelBuffer {
+  const cut = threshold ?? otsuThreshold(buffer)
+  const data = new Uint8ClampedArray(buffer.width * buffer.height * 4)
+
+  for (let i = 0; i < data.length; i += 4) {
+    const value = luminanceAt(buffer, i) < cut ? 0 : 255
+    data[i] = value
+    data[i + 1] = value
+    data[i + 2] = value
+    data[i + 3] = 255
+  }
+
+  return { width: buffer.width, height: buffer.height, data }
+}
+
 /** Average "darkness" (255 - luminance) along each column (or row) of the buffer. */
 export function axisDarknessProfile(buffer: PixelBuffer, axis: 'row' | 'col'): number[] {
   const length = axis === 'col' ? buffer.width : buffer.height
