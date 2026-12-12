@@ -20,7 +20,7 @@
     "scanAnother": "Scan another",
     "solvingWithAi": "Solving with AI…",
     "gridSize": "Grid size",
-    "cornersHint": "Tap the 4 corners of the grid in order: top-left, top-right, bottom-right, bottom-left. ({{count}}/4)",
+    "cornersHint": "Tap the 4 corners of the grid, in any order. ({{count}}/4)",
     "scanFailed": "Scan failed: {{message}}",
     "solvedStreak": "Solved: {{solved}} · Streak: {{streak}}",
     "scanningProgress": "Scanning cell {{current}} / {{total}}…",

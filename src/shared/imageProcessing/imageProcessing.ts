@@ -130,6 +130,37 @@ export function scalePoints<T extends readonly Point[]>(points: T, factor: numbe
   return points.map((p) => ({ x: p.x * factor, y: p.y * factor })) as { [K in keyof T]: Point }
 }
 
+/**
+ * Sorts four tapped points into the TL, TR, BR, BL order `warpToSquare` expects.
+ *
+ * The warp pins its output corners to that order, so it takes whatever order the points
+ * arrive in as the truth. Tapping the top-right corner first — the natural move when you
+ * read right to left — handed it a quad wound the other way, and it dutifully produced a
+ * mirrored grid. Tap order is a habit, not an instruction, so derive the order instead.
+ *
+ * Sorting by angle about the centroid imposes one winding (clockwise on screen, where y
+ * grows downward), which fixes mirroring; rotating the cycle so the top-left-most point
+ * comes first fixes rotation. Between them, any of the 8 ways to tap a quad lands here.
+ */
+export function orderCorners(points: [Point, Point, Point, Point]): [Point, Point, Point, Point] {
+  const cx = (points[0].x + points[1].x + points[2].x + points[3].x) / 4
+  const cy = (points[0].y + points[1].y + points[2].y + points[3].y) / 4
+
+  const clockwise = [...points].sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx))
+
+  let topLeft = 0
+  for (let i = 1; i < 4; i++) {
+    if (clockwise[i].x + clockwise[i].y < clockwise[topLeft].x + clockwise[topLeft].y) topLeft = i
+  }
+
+  return [
+    clockwise[topLeft],
+    clockwise[(topLeft + 1) % 4],
+    clockwise[(topLeft + 2) % 4],
+    clockwise[(topLeft + 3) % 4],
+  ]
+}
+
 export interface CellBounds {
   x: number
   y: number
@@ -277,6 +308,115 @@ export function binarize(buffer: PixelBuffer, threshold?: number): PixelBuffer {
   }
 
   return { width: buffer.width, height: buffer.height, data }
+}
+
+/** A run of dark pixels connected edge-to-edge, with the box that encloses it. */
+export interface InkBlob {
+  /** Indices into the buffer's pixel grid (not into its byte array). */
+  pixels: number[]
+  count: number
+  minX: number
+  minY: number
+  maxX: number
+  maxY: number
+}
+
+/** Every 4-connected group of pixels darker than `threshold`. */
+export function findInkBlobs(buffer: PixelBuffer, threshold = 128): InkBlob[] {
+  const { width, height } = buffer
+  const seen = new Uint8Array(width * height)
+  const blobs: InkBlob[] = []
+  const stack: number[] = []
+
+  const isDark = (index: number) => luminanceAt(buffer, index * 4) < threshold
+
+  for (let start = 0; start < width * height; start++) {
+    if (seen[start] || !isDark(start)) continue
+
+    const blob: InkBlob = { pixels: [], count: 0, minX: width, minY: height, maxX: -1, maxY: -1 }
+    seen[start] = 1
+    stack.push(start)
+
+    while (stack.length > 0) {
+      const index = stack.pop()!
+      const x = index % width
+      const y = (index - x) / width
+
+      blob.pixels.push(index)
+      blob.count++
+      if (x < blob.minX) blob.minX = x
+      if (x > blob.maxX) blob.maxX = x
+      if (y < blob.minY) blob.minY = y
+      if (y > blob.maxY) blob.maxY = y
+
+      const neighbours = [x > 0 ? index - 1 : -1, x < width - 1 ? index + 1 : -1, y > 0 ? index - width : -1, y < height - 1 ? index + width : -1]
+      for (const n of neighbours) {
+        if (n >= 0 && !seen[n] && isDark(n)) {
+          seen[n] = 1
+          stack.push(n)
+        }
+      }
+    }
+
+    blobs.push(blob)
+  }
+
+  return blobs
+}
+
+/** Does this blob run into the edge of the buffer it was found in? */
+function touchesBorder(blob: InkBlob, buffer: PixelBuffer): boolean {
+  return blob.minX === 0 || blob.minY === 0 || blob.maxX === buffer.width - 1 || blob.maxY === buffer.height - 1
+}
+
+/**
+ * Pulls the glyph out of a binarized cell and re-mounts it, centred, on white.
+ *
+ * Cropping a fixed margin gets most of a grid line, but not a thick or a skewed one, and
+ * what survives sits flush against the edge of the crop. Tesseract reads the leftover bar
+ * as part of the character. So: take the connected runs of ink, prefer those that do not
+ * run into the edge — a printed digit sits inside its cell, grid-line residue cannot — and
+ * keep the biggest of them.
+ *
+ * The padding matters as much as the cropping. Tesseract is trained on characters with
+ * white around them and does measurably worse on a glyph that touches the frame, which is
+ * exactly what a tight crop produces.
+ *
+ * Returns null when there is no ink worth reading, which tells the caller to mark the cell
+ * rather than quietly record an empty one.
+ */
+export function isolateGlyph(buffer: PixelBuffer, padRatio = 0.25, minAreaRatio = 0.004): PixelBuffer | null {
+  const area = buffer.width * buffer.height
+  const candidates = findInkBlobs(buffer).filter((b) => b.count >= area * minAreaRatio)
+  if (candidates.length === 0) return null
+
+  const inside = candidates.filter((b) => !touchesBorder(b, buffer))
+  const pool = inside.length > 0 ? inside : candidates
+  const glyph = pool.reduce((best, b) => (b.count > best.count ? b : best))
+
+  const glyphWidth = glyph.maxX - glyph.minX + 1
+  const glyphHeight = glyph.maxY - glyph.minY + 1
+  const side = Math.max(glyphWidth, glyphHeight)
+  const pad = Math.max(2, Math.round(side * padRatio))
+  const output = side + 2 * pad
+
+  const data = new Uint8ClampedArray(output * output * 4).fill(255)
+  const offsetX = pad + Math.round((side - glyphWidth) / 2)
+  const offsetY = pad + Math.round((side - glyphHeight) / 2)
+
+  // Only the glyph's own pixels are drawn. Copying its bounding box would drag along
+  // whatever else crosses that box — a grid line clipping the corner of a digit, say.
+  for (const index of glyph.pixels) {
+    const x = index % buffer.width
+    const y = (index - x) / buffer.width
+    const di = ((offsetY + y - glyph.minY) * output + (offsetX + x - glyph.minX)) * 4
+    data[di] = 0
+    data[di + 1] = 0
+    data[di + 2] = 0
+    data[di + 3] = 255
+  }
+
+  return { width: output, height: output, data }
 }
 
 /** Average "darkness" (255 - luminance) along each column (or row) of the buffer. */

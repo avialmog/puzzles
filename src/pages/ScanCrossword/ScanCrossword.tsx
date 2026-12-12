@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { cellBounds, extractCell, inkRatio, type Point } from '../../shared/imageProcessing/imageProcessing'
+import { cellBounds, extractCell, inkRatio, orderCorners, type Point } from '../../shared/imageProcessing/imageProcessing'
 import { detectGridSizeFromImage, warpFromImage } from '../../shared/imageProcessing/canvasHelpers'
 import { deriveSlots } from '../../domain/crossword/numbering'
 import { sliceAnswer } from '../../domain/crossword/answer'
@@ -168,7 +168,7 @@ function ScanCrossword() {
     try {
       // Read the original image, not the preview canvas: the preview is capped at
       // MAX_DISPLAY_WIDTH and has the corner markers drawn over it.
-      const ordered = corners as [Point, Point, Point, Point]
+      const ordered = orderCorners(corners as [Point, Point, Point, Point])
       const warpSize = gridSize * CELL_PX
       const warped = warpFromImage(img, ordered, canvas.width, warpSize)
 

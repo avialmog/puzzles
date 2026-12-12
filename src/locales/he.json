@@ -20,7 +20,7 @@
     "scanAnother": "סרוק עוד אחת",
     "solvingWithAi": "פותר באמצעות AI…",
     "gridSize": "גודל הלוח",
-    "cornersHint": "הקש על 4 הפינות של הלוח בסדר הזה: שמאל-עליון, ימין-עליון, ימין-תחתון, שמאל-תחתון. ({{count}}/4)",
+    "cornersHint": "הקש על 4 הפינות של הלוח, בכל סדר שתרצה. ({{count}}/4)",
     "scanFailed": "הסריקה נכשלה: {{message}}",
     "solvedStreak": "נפתרו: {{solved}} · רצף: {{streak}}",
     "scanningProgress": "סורק תא {{current}} / {{total}}…",

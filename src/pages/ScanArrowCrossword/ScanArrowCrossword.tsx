@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { binarize, cellBounds, cropMargin, extractCell, inkRatio, type Point } from '../../shared/imageProcessing/imageProcessing'
+import { binarize, cellBounds, cropMargin, extractCell, inkRatio, orderCorners, type Point } from '../../shared/imageProcessing/imageProcessing'
 import {
   detectGridSizeFromImage,
   warpFromImage,
@@ -162,7 +162,7 @@ function ScanArrowCrossword() {
     try {
       // Read the original image, not the preview canvas: the preview is capped at
       // MAX_DISPLAY_WIDTH and has the corner markers drawn over it.
-      const ordered = corners as [Point, Point, Point, Point]
+      const ordered = orderCorners(corners as [Point, Point, Point, Point])
       const warpSize = gridSize * CELL_PX
       const warped = warpFromImage(img, ordered, canvas.width, warpSize)
 

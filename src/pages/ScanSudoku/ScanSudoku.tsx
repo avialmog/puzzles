@@ -1,12 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { binarize, cellBounds, cropMargin, extractCell, inkRatio, type Point } from '../../shared/imageProcessing/imageProcessing'
+import {
+  binarize,
+  cellBounds,
+  cropMargin,
+  extractCell,
+  inkRatio,
+  isolateGlyph,
+  orderCorners,
+  type Point,
+} from '../../shared/imageProcessing/imageProcessing'
 import { pixelBufferToCanvas, upscaleCanvas, warpFromImage } from '../../shared/imageProcessing/canvasHelpers'
 import { countSolutions, solveOne } from '../../domain/sudoku/solver'
 import type { Grid, Puzzle } from '../../domain/sudoku/types'
 import { emptyGrid } from '../../domain/sudoku/types'
-import { createDigitWorker } from '../../shared/scan/ocr'
+import { createDigitWorker, PSM } from '../../shared/scan/ocr'
 import BackLink from '../../shared/nav/BackLink'
 import sudokuStyles from '../Sudoku/Sudoku.module.css'
 import styles from '../../shared/scan/ScanUpload.module.css'
@@ -144,10 +153,17 @@ function ScanSudoku() {
     try {
       // Read the original image, not the preview canvas: the preview is capped at
       // MAX_DISPLAY_WIDTH and has the corner markers drawn over it.
-      const ordered = corners as [Point, Point, Point, Point]
+      const ordered = orderCorners(corners as [Point, Point, Point, Point])
       const warped = warpFromImage(img, ordered, canvas.width, WARP_SIZE)
 
-      const worker = await createDigitWorker('123456789')
+      // Two readers over the same glyph. SINGLE_CHAR is the honest description of a Sudoku
+      // cell and wins most of the time, but it is also the strictest: it commits to one
+      // character and returns nothing rather than a guess. SINGLE_BLOCK lets Tesseract
+      // locate the character itself, and it picks up digits the strict pass drops.
+      const [strict, loose] = await Promise.all([
+        createDigitWorker('123456789', PSM.SINGLE_CHAR),
+        createDigitWorker('123456789', PSM.SINGLE_BLOCK),
+      ])
 
       const grid = emptyGrid()
       const missed = new Set<string>()
@@ -162,15 +178,24 @@ function ScanSudoku() {
           if (ratio < INK_THRESHOLD) {
             grid[r][c] = 0
           } else {
-            const cellCanvas = pixelBufferToCanvas(binarize(cropMargin(cell)))
-            const upscaled = upscaleCanvas(cellCanvas, UPSCALE)
-            const result = await worker.recognize(upscaled)
-            grid[r][c] = parseDigit(result.data.text)
+            const glyph = isolateGlyph(binarize(cropMargin(cell)))
 
-            // There was ink here and OCR made nothing of it. Storing 0 is right — we do
-            // not know the digit — but 0 also means "empty", so without marking the cell
-            // a missed digit is invisible and the player plays a different puzzle.
-            if (grid[r][c] === 0) missed.add(cellKey(r, c))
+            if (!glyph) {
+              // Ink by the cell's own measure, but nothing left once grid-line residue is
+              // discarded. Not a digit, and not confidently empty either.
+              missed.add(cellKey(r, c))
+            } else {
+              const upscaled = upscaleCanvas(pixelBufferToCanvas(glyph), UPSCALE)
+              let digit = parseDigit((await strict.recognize(upscaled)).data.text)
+              if (digit === 0) digit = parseDigit((await loose.recognize(upscaled)).data.text)
+              grid[r][c] = digit
+
+              // There was ink here and neither pass made anything of it. Storing 0 is
+              // right — we do not know the digit — but 0 also means "empty", so without
+              // marking the cell a missed digit is invisible and the player plays a
+              // different puzzle.
+              if (digit === 0) missed.add(cellKey(r, c))
+            }
           }
 
           done++
@@ -178,7 +203,7 @@ function ScanSudoku() {
         }
       }
 
-      await worker.terminate()
+      await Promise.all([strict.terminate(), loose.terminate()])
       setResultGrid(grid)
       setUnread(missed)
       setValidation({ kind: 'none' })
