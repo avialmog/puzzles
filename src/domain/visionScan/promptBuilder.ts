@@ -1,10 +1,23 @@
-import type Anthropic from '@anthropic-ai/sdk'
 import type { PuzzleType } from './types'
+
+/**
+ * The JSON Schema a tool definition carries. Declared here rather than imported from
+ * `@anthropic-ai/sdk` so that `src/domain` keeps no vendor dependency: the SDK is now
+ * installed only in `worker/`, which is the only code that calls the API. Structurally
+ * compatible with the SDK's `Tool.InputSchema`.
+ */
+export interface ToolInputSchema {
+  type: 'object'
+  properties?: Record<string, unknown> | null
+  required?: string[]
+  /** The SDK's own InputSchema is open-ended, and assignability needs this to match. */
+  [key: string]: unknown
+}
 
 export interface ToolSpec {
   name: string
   description: string
-  input_schema: Anthropic.Tool.InputSchema
+  input_schema: ToolInputSchema
 }
 
 export interface VisionPrompt {

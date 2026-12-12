@@ -1,0 +1,12 @@
+name = "puzzles-api"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# The origins allowed to call this Worker. Add the production site here once it has a URL.
+# "*" would allow any site to spend your API credit, so keep this specific.
+ALLOWED_ORIGINS = "http://localhost:5173"
+
+# ANTHROPIC_API_KEY is a secret, never a var:
+#   npx wrangler secret put ANTHROPIC_API_KEY

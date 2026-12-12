@@ -121,6 +121,15 @@ export function warpToSquare(src: PixelBuffer, corners: [Point, Point, Point, Po
   return { width: outputSize, height: outputSize, data }
 }
 
+/**
+ * Rescales points tapped on a preview canvas into the coordinate space of the full-size
+ * image behind it. The preview is capped at a display width, so the corners a user taps
+ * are in preview pixels while the pixels worth reading live in the original.
+ */
+export function scalePoints<T extends readonly Point[]>(points: T, factor: number): { [K in keyof T]: Point } {
+  return points.map((p) => ({ x: p.x * factor, y: p.y * factor })) as { [K in keyof T]: Point }
+}
+
 export interface CellBounds {
   x: number
   y: number

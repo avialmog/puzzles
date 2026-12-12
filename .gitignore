@@ -24,3 +24,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Cloudflare Worker
+worker/node_modules
+worker/.dryrun
+worker/.wrangler

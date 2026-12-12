@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { createWorker, PSM } from 'tesseract.js'
-import { cellBounds, extractCell, warpToSquare, type Point } from '../../shared/imageProcessing/imageProcessing'
+import { cellBounds, extractCell, type Point } from '../../shared/imageProcessing/imageProcessing'
 import {
-  detectGridSizeFromCanvas,
-  imageDataToPixelBuffer,
+  detectGridSizeFromImage,
+  warpFromImage,
   pixelBufferToCanvas,
   upscaleCanvas,
 } from '../../shared/imageProcessing/canvasHelpers'
 import { solveWordSearch, type SolveResult } from '../../domain/wordSearch/solve'
 import { wordCells } from '../../domain/wordSearch/types'
+import { firstLetterOf } from '../../domain/crossword/letters'
+import { createLetterWorker } from '../../shared/scan/ocr'
+import { puzzleLanguageFrom } from '../../shared/i18n/puzzleLanguage'
 import BackLink from '../../shared/nav/BackLink'
 import scanStyles from '../../shared/scan/ScanUpload.module.css'
 import styles from './ScanWordSearch.module.css'
@@ -22,10 +24,7 @@ const DEFAULT_SIZE = 12
 
 type Status = 'upload' | 'corners' | 'scanning' | 'review' | 'solved' | 'error'
 
-function parseLetter(text: string): string {
-  const match = text.match(/[A-Za-z]/)
-  return match ? match[0].toUpperCase() : ''
-}
+
 
 function parseWords(text: string): string[] {
   return text
@@ -39,7 +38,7 @@ function cellKey(r: number, c: number): string {
 }
 
 function ScanWordSearch() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const imageRef = useRef<HTMLImageElement | null>(null)
 
@@ -124,7 +123,13 @@ function ScanWordSearch() {
     setCorners(next)
 
     if (next.length === 4) {
-      const detected = detectGridSizeFromCanvas(canvas, next as [Point, Point, Point, Point], MIN_SIZE, MAX_SIZE)
+      const detected = detectGridSizeFromImage(
+        imageRef.current,
+        next as [Point, Point, Point, Point],
+        canvas.width,
+        MIN_SIZE,
+        MAX_SIZE,
+      )
       if (detected) setGridSize(detected)
     }
   }
@@ -143,25 +148,24 @@ function ScanWordSearch() {
 
   async function handleScan() {
     const canvas = canvasRef.current
-    if (!canvas || corners.length !== 4) return
+    const img = imageRef.current
+    if (!canvas || !img || corners.length !== 4) return
+
+    // Which alphabet the printed grid is in, taken from the interface language.
+    const language = puzzleLanguageFrom(i18n.language)
 
     setStatus('scanning')
     setProgress(0)
     setErrorMessage(null)
 
     try {
-      const ctx = canvas.getContext('2d')!
-      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-      const buffer = imageDataToPixelBuffer(imageData)
+      // Read the original image, not the preview canvas: the preview is capped at
+      // MAX_DISPLAY_WIDTH and has the corner markers drawn over it.
       const ordered = corners as [Point, Point, Point, Point]
       const warpSize = gridSize * CELL_PX
-      const warped = warpToSquare(buffer, ordered, warpSize)
+      const warped = warpFromImage(img, ordered, canvas.width, warpSize)
 
-      const worker = await createWorker('eng')
-      await worker.setParameters({
-        tessedit_pageseg_mode: PSM.SINGLE_CHAR,
-        tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
-      })
+      const worker = await createLetterWorker(language)
 
       const grid: string[][] = Array.from({ length: gridSize }, () => Array(gridSize).fill(''))
       let done = 0
@@ -173,7 +177,7 @@ function ScanWordSearch() {
           const cellCanvas = pixelBufferToCanvas(cell)
           const upscaled = upscaleCanvas(cellCanvas, 4)
           const result = await worker.recognize(upscaled)
-          grid[r][c] = parseLetter(result.data.text) || '?'
+          grid[r][c] = firstLetterOf(result.data.text, language) || '?'
           done++
           setProgress(done)
         }

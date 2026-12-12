@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+﻿import { describe, expect, it } from 'vitest'
 import { arrowSlotsToSolveRequest, buildArrowSlots, deriveArrowRun } from './slots'
 import type { ArrowClueInput, ArrowGrid } from './types'
 
@@ -71,7 +71,7 @@ describe('arrowSlotsToSolveRequest', () => {
       { row: 0, col: 0, direction: 'across', text: 'Feline pet' },
       { row: 1, col: 0, direction: 'down', text: 'Opposite of out' },
     ])
-    const request = arrowSlotsToSolveRequest(GRID, slots)
+    const request = arrowSlotsToSolveRequest(GRID, slots, 'en')
 
     expect(request.mode).toBe('clues')
     expect(request.black).toEqual(GRID.isClueCell)

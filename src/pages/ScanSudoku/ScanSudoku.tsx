@@ -1,25 +1,28 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { createWorker, PSM } from 'tesseract.js'
 import {
   cellBounds,
   extractCell,
   inkRatio,
-  warpToSquare,
   type Point,
 } from '../../shared/imageProcessing/imageProcessing'
-import { imageDataToPixelBuffer, pixelBufferToCanvas, upscaleCanvas } from '../../shared/imageProcessing/canvasHelpers'
+import { pixelBufferToCanvas, upscaleCanvas, warpFromImage } from '../../shared/imageProcessing/canvasHelpers'
 import { countSolutions, solveOne } from '../../domain/sudoku/solver'
 import type { Grid, Puzzle } from '../../domain/sudoku/types'
 import { emptyGrid } from '../../domain/sudoku/types'
+import { createDigitWorker } from '../../shared/scan/ocr'
 import BackLink from '../../shared/nav/BackLink'
 import sudokuStyles from '../Sudoku/Sudoku.module.css'
 import styles from '../../shared/scan/ScanUpload.module.css'
 
 const MAX_DISPLAY_WIDTH = 420
-const WARP_SIZE = 450
 const GRID_SIZE = 9
+// The warp reads from the original photo, so cells can be large enough for Tesseract to
+// work with real detail instead of an upscaled 46px preview cell.
+const CELL_PX = 100
+const WARP_SIZE = GRID_SIZE * CELL_PX
+const UPSCALE = 2
 const INK_THRESHOLD = 0.025
 
 type Status = 'upload' | 'corners' | 'scanning' | 'review' | 'error'
@@ -131,24 +134,20 @@ function ScanSudoku() {
 
   async function handleScan() {
     const canvas = canvasRef.current
-    if (!canvas || corners.length !== 4) return
+    const img = imageRef.current
+    if (!canvas || !img || corners.length !== 4) return
 
     setStatus('scanning')
     setProgress(0)
     setErrorMessage(null)
 
     try {
-      const ctx = canvas.getContext('2d')!
-      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-      const buffer = imageDataToPixelBuffer(imageData)
+      // Read the original image, not the preview canvas: the preview is capped at
+      // MAX_DISPLAY_WIDTH and has the corner markers drawn over it.
       const ordered = corners as [Point, Point, Point, Point]
-      const warped = warpToSquare(buffer, ordered, WARP_SIZE)
+      const warped = warpFromImage(img, ordered, canvas.width, WARP_SIZE)
 
-      const worker = await createWorker('eng')
-      await worker.setParameters({
-        tessedit_pageseg_mode: PSM.SINGLE_CHAR,
-        tessedit_char_whitelist: '123456789',
-      })
+      const worker = await createDigitWorker('123456789')
 
       const grid = emptyGrid()
       let done = 0
@@ -163,7 +162,7 @@ function ScanSudoku() {
             grid[r][c] = 0
           } else {
             const cellCanvas = pixelBufferToCanvas(cell)
-            const upscaled = upscaleCanvas(cellCanvas, 4)
+            const upscaled = upscaleCanvas(cellCanvas, UPSCALE)
             const result = await worker.recognize(upscaled)
             grid[r][c] = parseDigit(result.data.text)
           }

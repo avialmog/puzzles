@@ -1,4 +1,4 @@
-import type { SolveCluesRequest, SolveCrosswordClue } from '../crossword/types'
+import type { PuzzleLanguage, SolveCluesRequest, SolveCrosswordClue } from '../crossword/types'
 import type { ArrowClueInput, ArrowGrid, ArrowSlot } from './types'
 
 export interface ArrowRun {
@@ -54,10 +54,15 @@ export function buildArrowSlots(grid: ArrowGrid, clues: ArrowClueInput[]): Arrow
   return slots
 }
 
-export function arrowSlotsToSolveRequest(grid: ArrowGrid, slots: ArrowSlot[]): SolveCluesRequest {
+export function arrowSlotsToSolveRequest(
+  grid: ArrowGrid,
+  slots: ArrowSlot[],
+  language: PuzzleLanguage,
+): SolveCluesRequest {
   const toClue = (s: ArrowSlot): SolveCrosswordClue => ({ number: s.number, length: s.length, clue: s.text, row: s.row, col: s.col })
   return {
     mode: 'clues',
+    language,
     rows: grid.rows,
     cols: grid.cols,
     black: grid.isClueCell,

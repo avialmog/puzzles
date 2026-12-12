@@ -1,6 +1,73 @@
-import { estimateGridSize, warpToSquare, type Point, type PixelBuffer } from './imageProcessing'
+import { estimateGridSize, scalePoints, warpToSquare, type Point, type PixelBuffer } from './imageProcessing'
 
 const DETECT_WARP_SIZE = 400
+
+/**
+ * Safari caps a canvas at roughly 16.7M pixels and silently yields a blank one past that,
+ * so a 48MP phone photo has to be scaled down. Everything below this goes in untouched.
+ */
+const MAX_SOURCE_PIXELS = 12_000_000
+
+type Quad = [Point, Point, Point, Point]
+
+/**
+ * Reads the original image at full resolution, off-screen.
+ *
+ * The on-screen canvas is capped at a display width and has the corner markers painted
+ * over it, so reading pixels from it meant OCR saw a downscaled photo with purple lines
+ * drawn across the puzzle border. This reads from the image itself instead.
+ */
+function fullResBuffer(img: HTMLImageElement): { buffer: PixelBuffer; scale: number } {
+  const pixels = img.naturalWidth * img.naturalHeight
+  const scale = pixels > MAX_SOURCE_PIXELS ? Math.sqrt(MAX_SOURCE_PIXELS / pixels) : 1
+
+  const width = Math.max(1, Math.round(img.naturalWidth * scale))
+  const height = Math.max(1, Math.round(img.naturalHeight * scale))
+
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')!
+  ctx.imageSmoothingEnabled = true
+  ctx.drawImage(img, 0, 0, width, height)
+
+  const imageData = ctx.getImageData(0, 0, width, height)
+  return { buffer: imageDataToPixelBuffer(imageData), scale }
+}
+
+/**
+ * Perspective-corrects the tapped quad out of the ORIGINAL image.
+ *
+ * `displayWidth` is the width of the preview canvas the corners were tapped on; the
+ * corners are rescaled from it into image space. Warping costs one pass per *output*
+ * pixel, so a sharper source is no slower — only the one-time read of the image is.
+ */
+export function warpFromImage(
+  img: HTMLImageElement,
+  displayCorners: Quad,
+  displayWidth: number,
+  outputSize: number,
+): PixelBuffer {
+  const { buffer, scale } = fullResBuffer(img)
+  const factor = (img.naturalWidth / displayWidth) * scale
+  return warpToSquare(buffer, scalePoints(displayCorners, factor), outputSize)
+}
+
+/** Best-effort auto-detect of a square grid's cell count, read from the original image. */
+export function detectGridSizeFromImage(
+  img: HTMLImageElement | null,
+  displayCorners: Quad,
+  displayWidth: number,
+  minSize: number,
+  maxSize: number,
+): number | null {
+  if (!img || displayWidth <= 0) return null
+  try {
+    return estimateGridSize(warpFromImage(img, displayCorners, displayWidth, DETECT_WARP_SIZE), minSize, maxSize)
+  } catch {
+    return null
+  }
+}
 
 export function imageDataToPixelBuffer(imageData: ImageData): PixelBuffer {
   return { width: imageData.width, height: imageData.height, data: imageData.data }
@@ -25,21 +92,3 @@ export function upscaleCanvas(source: HTMLCanvasElement, factor: number): HTMLCa
   return canvas
 }
 
-/** Best-effort auto-detect of a square grid's cell count from the 4 tapped corners of a photo canvas. */
-export function detectGridSizeFromCanvas(
-  canvas: HTMLCanvasElement,
-  corners: [Point, Point, Point, Point],
-  minSize: number,
-  maxSize: number,
-): number | null {
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return null
-  try {
-    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-    const buffer = imageDataToPixelBuffer(imageData)
-    const warped = warpToSquare(buffer, corners, DETECT_WARP_SIZE)
-    return estimateGridSize(warped, minSize, maxSize)
-  } catch {
-    return null
-  }
-}

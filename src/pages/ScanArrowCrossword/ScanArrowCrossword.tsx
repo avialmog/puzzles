@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { createWorker, PSM } from 'tesseract.js'
-import { cellBounds, extractCell, inkRatio, warpToSquare, type Point } from '../../shared/imageProcessing/imageProcessing'
+import { cellBounds, extractCell, inkRatio, type Point } from '../../shared/imageProcessing/imageProcessing'
 import {
-  detectGridSizeFromCanvas,
-  imageDataToPixelBuffer,
+  detectGridSizeFromImage,
+  warpFromImage,
   pixelBufferToCanvas,
   upscaleCanvas,
 } from '../../shared/imageProcessing/canvasHelpers'
@@ -12,6 +11,9 @@ import { sliceAnswer } from '../../domain/crossword/answer'
 import { arrowSlotsToSolveRequest, buildArrowSlots } from '../../domain/crosswordArrow/slots'
 import type { ArrowClueInput, ArrowGrid } from '../../domain/crosswordArrow/types'
 import BackLink from '../../shared/nav/BackLink'
+import { apiUrl, SOLVE_CROSSWORD } from '../../shared/api/api'
+import { puzzleLanguageFrom } from '../../shared/i18n/puzzleLanguage'
+import { createTextWorker } from '../../shared/scan/ocr'
 import scanStyles from '../../shared/scan/ScanUpload.module.css'
 import styles from './ScanArrowCrossword.module.css'
 
@@ -34,7 +36,7 @@ function cellKey(r: number, c: number): string {
 }
 
 function ScanArrowCrossword() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const imageRef = useRef<HTMLImageElement | null>(null)
 
@@ -122,7 +124,13 @@ function ScanArrowCrossword() {
     setCorners(next)
 
     if (next.length === 4) {
-      const detected = detectGridSizeFromCanvas(canvas, next as [Point, Point, Point, Point], MIN_SIZE, MAX_SIZE)
+      const detected = detectGridSizeFromImage(
+        imageRef.current,
+        next as [Point, Point, Point, Point],
+        canvas.width,
+        MIN_SIZE,
+        MAX_SIZE,
+      )
       if (detected) setGridSize(detected)
     }
   }
@@ -144,19 +152,19 @@ function ScanArrowCrossword() {
 
   async function handleScan() {
     const canvas = canvasRef.current
-    if (!canvas || corners.length !== 4) return
+    const img = imageRef.current
+    if (!canvas || !img || corners.length !== 4) return
 
     setStatus('scanning')
     setProgress(0)
     setErrorMessage(null)
 
     try {
-      const ctx = canvas.getContext('2d')!
-      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-      const buffer = imageDataToPixelBuffer(imageData)
+      // Read the original image, not the preview canvas: the preview is capped at
+      // MAX_DISPLAY_WIDTH and has the corner markers drawn over it.
       const ordered = corners as [Point, Point, Point, Point]
       const warpSize = gridSize * CELL_PX
-      const warped = warpToSquare(buffer, ordered, warpSize)
+      const warped = warpFromImage(img, ordered, canvas.width, warpSize)
 
       const next: boolean[][] = []
       for (let r = 0; r < gridSize; r++) {
@@ -172,8 +180,7 @@ function ScanArrowCrossword() {
       const clueCellCount = next.flat().filter(Boolean).length
       setProgressTotal(clueCellCount)
 
-      const worker = await createWorker('eng')
-      await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK })
+      const worker = await createTextWorker(puzzleLanguageFrom(i18n.language))
 
       const ocrText = new Map<string, string>()
       let done = 0
@@ -265,10 +272,10 @@ function ScanArrowCrossword() {
     setStatus('solving')
     setErrorMessage(null)
 
-    const request = arrowSlotsToSolveRequest(grid, slots)
+    const request = arrowSlotsToSolveRequest(grid, slots, puzzleLanguageFrom(i18n.language))
 
     try {
-      const res = await fetch('/.netlify/functions/solve-crossword', {
+      const res = await fetch(apiUrl(SOLVE_CROSSWORD), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(request),

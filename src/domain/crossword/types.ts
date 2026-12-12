@@ -1,3 +1,7 @@
+import type { PuzzleLanguage } from './letters'
+
+export type { PuzzleLanguage }
+
 export type Direction = 'across' | 'down'
 
 export interface CrosswordSlot {
@@ -36,6 +40,8 @@ export interface SolveCrosswordClue {
 
 export interface SolveCluesRequest {
   mode: 'clues'
+  /** Which language the answers are in; decides the alphabet the solver may use. */
+  language: PuzzleLanguage
   rows: number
   cols: number
   black: boolean[][]
@@ -45,6 +51,8 @@ export interface SolveCluesRequest {
 
 export interface SolveCipherRequest {
   mode: 'cipher'
+  /** Which language the answers are in; decides the alphabet the cipher runs over. */
+  language: PuzzleLanguage
   rows: number
   cols: number
   black: boolean[][]

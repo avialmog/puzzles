@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { createWorker, PSM } from 'tesseract.js'
-import { cellBounds, extractCell, inkRatio, warpToSquare, type Point } from '../../shared/imageProcessing/imageProcessing'
+import { cellBounds, extractCell, inkRatio, type Point } from '../../shared/imageProcessing/imageProcessing'
 import {
-  detectGridSizeFromCanvas,
-  imageDataToPixelBuffer,
+  detectGridSizeFromImage,
+  warpFromImage,
   pixelBufferToCanvas,
   upscaleCanvas,
 } from '../../shared/imageProcessing/canvasHelpers'
 import { distinctNumbers } from '../../domain/codeword/grid'
 import type { SolveCipherRequest } from '../../domain/crossword/types'
+import { createDigitWorker, PSM } from '../../shared/scan/ocr'
 import BackLink from '../../shared/nav/BackLink'
+import { apiUrl, SOLVE_CROSSWORD } from '../../shared/api/api'
+import { puzzleLanguageFrom } from '../../shared/i18n/puzzleLanguage'
 import scanStyles from '../../shared/scan/ScanUpload.module.css'
 import styles from './ScanCodeword.module.css'
 
@@ -33,7 +35,7 @@ function parseNumber(text: string): number {
 }
 
 function ScanCodeword() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const imageRef = useRef<HTMLImageElement | null>(null)
 
@@ -120,7 +122,13 @@ function ScanCodeword() {
     setCorners(next)
 
     if (next.length === 4) {
-      const detected = detectGridSizeFromCanvas(canvas, next as [Point, Point, Point, Point], MIN_SIZE, MAX_SIZE)
+      const detected = detectGridSizeFromImage(
+        imageRef.current,
+        next as [Point, Point, Point, Point],
+        canvas.width,
+        MIN_SIZE,
+        MAX_SIZE,
+      )
       if (detected) setGridSize(detected)
     }
   }
@@ -142,19 +150,19 @@ function ScanCodeword() {
 
   async function handleScan() {
     const canvas = canvasRef.current
-    if (!canvas || corners.length !== 4) return
+    const img = imageRef.current
+    if (!canvas || !img || corners.length !== 4) return
 
     setStatus('scanning')
     setProgress(0)
     setErrorMessage(null)
 
     try {
-      const ctx = canvas.getContext('2d')!
-      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-      const buffer = imageDataToPixelBuffer(imageData)
+      // Read the original image, not the preview canvas: the preview is capped at
+      // MAX_DISPLAY_WIDTH and has the corner markers drawn over it.
       const ordered = corners as [Point, Point, Point, Point]
       const warpSize = gridSize * CELL_PX
-      const warped = warpToSquare(buffer, ordered, warpSize)
+      const warped = warpFromImage(img, ordered, canvas.width, warpSize)
 
       const nextBlack: boolean[][] = []
       for (let r = 0; r < gridSize; r++) {
@@ -167,11 +175,8 @@ function ScanCodeword() {
         nextBlack.push(blackRow)
       }
 
-      const worker = await createWorker('eng')
-      await worker.setParameters({
-        tessedit_pageseg_mode: PSM.SINGLE_WORD,
-        tessedit_char_whitelist: '0123456789',
-      })
+      // SINGLE_WORD, not SINGLE_CHAR: a codeword cell can hold a two-digit number.
+      const worker = await createDigitWorker('0123456789', PSM.SINGLE_WORD)
 
       const nextNumbers: number[][] = Array.from({ length: gridSize }, () => Array(gridSize).fill(0))
       let done = 0
@@ -242,6 +247,7 @@ function ScanCodeword() {
 
     const request: SolveCipherRequest = {
       mode: 'cipher',
+      language: puzzleLanguageFrom(i18n.language),
       rows: gridSize,
       cols: gridSize,
       black,
@@ -250,7 +256,7 @@ function ScanCodeword() {
     }
 
     try {
-      const res = await fetch('/.netlify/functions/solve-crossword', {
+      const res = await fetch(apiUrl(SOLVE_CROSSWORD), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(request),
