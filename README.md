@@ -1,3 +1,5 @@
+<img src="icon.svg" width="96" height="96" alt="">
+
 # Puzzles
 
 A puzzle web app in Hebrew and English: play Sudoku, Word Search and Word Scramble,
