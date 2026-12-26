@@ -83,12 +83,14 @@ function agreement({ digits, doubtful, numbered, continues }: Clue, expected: nu
  */
 const PAIRED = 2
 /** What is left of that for each sign that a line may not be a clue. */
-const DOUBT = 0.3
+const DOUBT = 0.4
 
 function digitsAgreement(digits: string, wanted: string): number {
   if (digits === '') return 0.6
   if (digits === wanted) return 3
-  if (wanted.endsWith(digits) || wanted.startsWith(digits)) return 2
+  // The first digit gets lost at the edge of a page; the last one hardly ever does.
+  if (wanted.endsWith(digits)) return 2
+  if (wanted.startsWith(digits)) return 0.8
   return 0.2
 }
 
