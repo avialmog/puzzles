@@ -7,6 +7,8 @@ export interface Puzzle {
   solution: Grid
   difficulty: Difficulty
   clueCount: number
+  /** Both long diagonals must hold 1-9 as well. */
+  diagonal?: boolean
 }
 
 export function cloneGrid(grid: Grid): Grid {

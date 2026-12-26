@@ -1,3 +1,4 @@
+import { boxIndex, diagonalsOf, findConflicts } from './rules'
 import type { Grid } from './types'
 import { cloneGrid } from './types'
 
@@ -7,31 +8,48 @@ interface Masks {
   row: number[]
   col: number[]
   box: number[]
+  /** Digits used on each long diagonal, or null when they carry no rule. */
+  diag: number[] | null
 }
 
-function boxIndex(r: number, c: number): number {
-  return Math.floor(r / 3) * 3 + Math.floor(c / 3)
+function use(masks: Masks, r: number, c: number, d: number) {
+  const bit = 1 << (d - 1)
+  masks.row[r] |= bit
+  masks.col[c] |= bit
+  masks.box[boxIndex(r, c)] |= bit
+  if (masks.diag) for (const i of diagonalsOf(r, c)) masks.diag[i] |= bit
 }
 
-function buildMasks(grid: Grid): Masks {
-  const row = Array(9).fill(0)
-  const col = Array(9).fill(0)
-  const box = Array(9).fill(0)
+function release(masks: Masks, r: number, c: number, d: number) {
+  const bit = ~(1 << (d - 1))
+  masks.row[r] &= bit
+  masks.col[c] &= bit
+  masks.box[boxIndex(r, c)] &= bit
+  if (masks.diag) for (const i of diagonalsOf(r, c)) masks.diag[i] &= bit
+}
+
+function buildMasks(grid: Grid, diagonal: boolean): Masks {
+  const masks: Masks = {
+    row: Array(9).fill(0),
+    col: Array(9).fill(0),
+    box: Array(9).fill(0),
+    diag: diagonal ? [0, 0] : null,
+  }
   for (let r = 0; r < 9; r++) {
     for (let c = 0; c < 9; c++) {
-      const v = grid[r][c]
-      if (v === 0) continue
-      const bit = 1 << (v - 1)
-      row[r] |= bit
-      col[c] |= bit
-      box[boxIndex(r, c)] |= bit
+      if (grid[r][c] !== 0) use(masks, r, c, grid[r][c])
     }
   }
-  return { row, col, box }
+  return masks
 }
 
 function candidateBits(r: number, c: number, masks: Masks): number {
-  return ALL_BITS & ~(masks.row[r] | masks.col[c] | masks.box[boxIndex(r, c)])
+  let used = masks.row[r] | masks.col[c] | masks.box[boxIndex(r, c)]
+  if (masks.diag) {
+    if (r === c) used |= masks.diag[0]
+    if (r + c === 8) used |= masks.diag[1]
+  }
+  return ALL_BITS & ~used
 }
 
 function popcount(bits: number): number {
@@ -79,24 +97,20 @@ function findMrvCell(grid: Grid, masks: Masks): { r: number; c: number; bits: nu
   return best
 }
 
-export function solveOne(grid: Grid, rng?: () => number): Grid | null {
+/** One solution, or null if there is none, including when the given digits already clash. */
+export function solveOne(grid: Grid, rng?: () => number, diagonal = false): Grid | null {
+  if (findConflicts(grid, diagonal).size > 0) return null
   const working = cloneGrid(grid)
-  const masks = buildMasks(working)
+  const masks = buildMasks(working, diagonal)
 
   function place(r: number, c: number, d: number) {
     working[r][c] = d
-    const bit = 1 << (d - 1)
-    masks.row[r] |= bit
-    masks.col[c] |= bit
-    masks.box[boxIndex(r, c)] |= bit
+    use(masks, r, c, d)
   }
 
   function unplace(r: number, c: number, d: number) {
     working[r][c] = 0
-    const bit = ~(1 << (d - 1))
-    masks.row[r] &= bit
-    masks.col[c] &= bit
-    masks.box[boxIndex(r, c)] &= bit
+    release(masks, r, c, d)
   }
 
   function backtrack(): boolean {
@@ -117,25 +131,21 @@ export function solveOne(grid: Grid, rng?: () => number): Grid | null {
   return backtrack() ? working : null
 }
 
-export function countSolutions(grid: Grid, limit: number): number {
+/** Counts solutions up to `limit`. Given digits that already clash make it zero. */
+export function countSolutions(grid: Grid, limit: number, diagonal = false): number {
+  if (findConflicts(grid, diagonal).size > 0) return 0
   const working = cloneGrid(grid)
-  const masks = buildMasks(working)
+  const masks = buildMasks(working, diagonal)
   let found = 0
 
   function place(r: number, c: number, d: number) {
     working[r][c] = d
-    const bit = 1 << (d - 1)
-    masks.row[r] |= bit
-    masks.col[c] |= bit
-    masks.box[boxIndex(r, c)] |= bit
+    use(masks, r, c, d)
   }
 
   function unplace(r: number, c: number, d: number) {
     working[r][c] = 0
-    const bit = ~(1 << (d - 1))
-    masks.row[r] &= bit
-    masks.col[c] &= bit
-    masks.box[boxIndex(r, c)] &= bit
+    release(masks, r, c, d)
   }
 
   function backtrack() {
@@ -159,13 +169,13 @@ export function countSolutions(grid: Grid, limit: number): number {
   return found
 }
 
-export function logicOnlySolve(grid: Grid): { solved: boolean; grid: Grid } {
+export function logicOnlySolve(grid: Grid, diagonal = false): { solved: boolean; grid: Grid } {
   const working = cloneGrid(grid)
   let progress = true
 
   while (progress) {
     progress = false
-    const masks = buildMasks(working)
+    const masks = buildMasks(working, diagonal)
 
     // Naked singles: a cell with exactly one candidate.
     for (let r = 0; r < 9; r++) {
@@ -193,6 +203,10 @@ export function logicOnlySolve(grid: Grid): { solved: boolean; grid: Grid } {
         for (let dc = 0; dc < 3; dc++) cells.push([br + dr, bc + dc])
       }
       units.push(cells)
+    }
+    if (diagonal) {
+      units.push(Array.from({ length: 9 }, (_, i) => [i, i]))
+      units.push(Array.from({ length: 9 }, (_, i) => [i, 8 - i]))
     }
 
     hiddenSingleSearch: for (const unit of units) {

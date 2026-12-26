@@ -21,6 +21,10 @@ or photograph a puzzle from a newspaper and import it.
 | Arrow Crossword | — | ✅ | ✅ via Claude |
 | Codeword | — | ✅ | ✅ via Claude |
 
+Diagonal Sudoku, where both long diagonals also hold 1-9, can be played and scanned. A scan
+that has several solutions as a regular Sudoku but one with the diagonal rule is taken to be
+diagonal.
+
 Sudoku and Word Search are solved locally — a backtracking solver and a word-placement
 search, both covered by tests. The crossword family needs language knowledge, not an
 algorithm, so those go to the Worker.

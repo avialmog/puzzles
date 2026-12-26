@@ -19,13 +19,13 @@ function shuffle<T>(items: T[], rng: () => number): T[] {
   return result
 }
 
-export function generateFullGrid(rng: () => number = Math.random): Grid {
-  const solved = solveOne(emptyGrid(), rng)
+export function generateFullGrid(rng: () => number = Math.random, diagonal = false): Grid {
+  const solved = solveOne(emptyGrid(), rng, diagonal)
   if (!solved) throw new Error('Failed to generate a full Sudoku grid')
   return solved
 }
 
-function digHoles(fullGrid: Grid, targetClues: number, rng: () => number): Grid {
+function digHoles(fullGrid: Grid, targetClues: number, rng: () => number, diagonal: boolean): Grid {
   const grid = cloneGrid(fullGrid)
   const positions = shuffle(
     Array.from({ length: 81 }, (_, i) => [Math.floor(i / 9), i % 9] as const),
@@ -41,7 +41,7 @@ function digHoles(fullGrid: Grid, targetClues: number, rng: () => number): Grid 
 
     const removed = grid[r][c]
     grid[r][c] = 0
-    if (countSolutions(grid, 2) === 1) {
+    if (countSolutions(grid, 2, diagonal) === 1) {
       clueCount--
     } else {
       grid[r][c] = removed
@@ -55,21 +55,22 @@ function countClues(grid: Grid): number {
   return grid.reduce((sum, row) => sum + row.filter((v) => v !== 0).length, 0)
 }
 
-export function gradeDifficulty(clues: Grid): Difficulty {
-  const { solved } = logicOnlySolve(clues)
+export function gradeDifficulty(clues: Grid, diagonal = false): Difficulty {
+  const { solved } = logicOnlySolve(clues, diagonal)
   if (!solved) return 'hard'
   const clueCount = countClues(clues)
   if (clueCount >= 34) return 'easy'
   return 'medium'
 }
 
-export function generatePuzzle(difficulty: Difficulty, rng: () => number = Math.random): Puzzle {
-  const solution = generateFullGrid(rng)
-  const clues = digHoles(solution, TARGET_CLUES[difficulty], rng)
+export function generatePuzzle(difficulty: Difficulty, rng: () => number = Math.random, diagonal = false): Puzzle {
+  const solution = generateFullGrid(rng, diagonal)
+  const clues = digHoles(solution, TARGET_CLUES[difficulty], rng, diagonal)
   return {
     clues,
     solution,
-    difficulty: gradeDifficulty(clues),
+    difficulty: gradeDifficulty(clues, diagonal),
     clueCount: countClues(clues),
+    diagonal,
   }
 }

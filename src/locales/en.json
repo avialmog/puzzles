@@ -71,6 +71,8 @@
   },
   "sudoku": {
     "title": "Sudoku",
+    "diagonal": "Diagonal",
+    "diagonalRule": "Both long diagonals must also contain every digit from 1 to 9.",
     "difficulty": {
       "easy": "Easy",
       "medium": "Medium",
@@ -121,7 +123,9 @@
     "title": "Scan a Puzzle",
     "uploadHint": "Take or upload a photo of a Sudoku grid.",
     "reviewHint": "Check the scanned digits and fix any mistakes before playing.",
+    "diagonalOption": "Diagonal Sudoku (the diagonals also hold 1–9)",
     "validation": {
+      "foundDiagonal": "Looks good — this is a diagonal Sudoku. It has one solution only when the diagonals also hold 1–9, so that option was turned on.",
       "unsolvable": "This doesn't look solvable — please check the digits above and try again.",
       "multiple": "This has more than one valid solution — a digit may have been missed. You can still play it.",
       "unique": "Looks good — uniquely solvable!",

@@ -33,6 +33,12 @@
   font-weight: 600;
 }
 
+.rule {
+  margin: 0 0 12px;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
 .status {
   min-height: 24px;
   margin-bottom: 12px;
@@ -66,6 +72,11 @@
   color: var(--text);
   cursor: pointer;
   padding: 0;
+}
+
+/* Marks the two long diagonals, which carry a rule of their own in a diagonal Sudoku. */
+.cell.diagonal {
+  background: rgba(255, 201, 60, 0.28);
 }
 
 .cell.given {

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { generatePuzzle } from '../../domain/sudoku/generator'
+import { diagonalsOf, findConflicts } from '../../domain/sudoku/rules'
 import type { Difficulty, Grid, Puzzle } from '../../domain/sudoku/types'
 import { cloneGrid, hashClues } from '../../domain/sudoku/types'
 import { getSummary, recordResult } from '../../shared/progress/progressStore'
@@ -15,49 +16,15 @@ interface LocationState {
   scannedPuzzle?: Puzzle
 }
 
-function boxIndex(r: number, c: number): number {
-  return Math.floor(r / 3) * 3 + Math.floor(c / 3)
-}
-
-function findConflicts(grid: Grid): Set<string> {
-  const conflicts = new Set<string>()
-  const rows: Record<string, [number, number][]> = {}
-  const cols: Record<string, [number, number][]> = {}
-  const boxes: Record<string, [number, number][]> = {}
-
-  for (let r = 0; r < 9; r++) {
-    for (let c = 0; c < 9; c++) {
-      const v = grid[r][c]
-      if (v === 0) continue
-      const rk = `r${r}-${v}`
-      const ck = `c${c}-${v}`
-      const bk = `b${boxIndex(r, c)}-${v}`
-      ;(rows[rk] ??= []).push([r, c])
-      ;(cols[ck] ??= []).push([r, c])
-      ;(boxes[bk] ??= []).push([r, c])
-    }
-  }
-
-  for (const group of [rows, cols, boxes]) {
-    for (const cells of Object.values(group)) {
-      if (cells.length > 1) {
-        for (const [r, c] of cells) conflicts.add(`${r}-${c}`)
-      }
-    }
-  }
-
-  return conflicts
-}
-
 function isComplete(grid: Grid): boolean {
   return grid.every((row) => row.every((v) => v !== 0))
 }
 
-function generateUnique(difficulty: Difficulty, lastHash: string | null): Puzzle {
-  let puzzle = generatePuzzle(difficulty)
+function generateUnique(difficulty: Difficulty, diagonal: boolean, lastHash: string | null): Puzzle {
+  let puzzle = generatePuzzle(difficulty, Math.random, diagonal)
   let attempts = 1
   while (lastHash && hashClues(puzzle.clues) === lastHash && attempts < MAX_REGENERATE_ATTEMPTS) {
-    puzzle = generatePuzzle(difficulty)
+    puzzle = generatePuzzle(difficulty, Math.random, diagonal)
     attempts++
   }
   return puzzle
@@ -70,7 +37,9 @@ function Sudoku() {
 
   const [difficulty, setDifficulty] = useState<Difficulty | 'scanned'>(scannedPuzzle ? 'scanned' : 'easy')
   const [lastHash, setLastHash] = useState<string | null>(null)
-  const [puzzle, setPuzzle] = useState<Puzzle>(() => scannedPuzzle ?? generateUnique('easy', null))
+  const [puzzle, setPuzzle] = useState<Puzzle>(() => scannedPuzzle ?? generateUnique('easy', false, null))
+  // Taken from the puzzle on screen, so the rule being enforced is always the one shown.
+  const diagonal = puzzle.diagonal ?? false
   const [grid, setGrid] = useState<Grid>(() => cloneGrid(puzzle.clues))
   const [selected, setSelected] = useState<{ r: number; c: number } | null>(null)
   const [startedAt, setStartedAt] = useState(() => performance.now())
@@ -78,11 +47,11 @@ function Sudoku() {
   const [revealed, setRevealed] = useState(false)
   const [summary, setSummary] = useState(() => getSummary('sudoku'))
 
-  const conflicts = useMemo(() => findConflicts(grid), [grid])
+  const conflicts = useMemo(() => findConflicts(grid, diagonal), [grid, diagonal])
   const locked = won || revealed
 
-  function startNewPuzzle(nextDifficulty: Difficulty) {
-    const next = generateUnique(nextDifficulty, lastHash)
+  function startNewPuzzle(nextDifficulty: Difficulty, nextDiagonal = diagonal) {
+    const next = generateUnique(nextDifficulty, nextDiagonal, lastHash)
     setLastHash(hashClues(next.clues))
     setPuzzle(next)
     setGrid(cloneGrid(next.clues))
@@ -95,6 +64,12 @@ function Sudoku() {
   function handleDifficultyChange(next: Difficulty) {
     setDifficulty(next)
     startNewPuzzle(next)
+  }
+
+  function handleDiagonalToggle() {
+    const next = difficulty === 'scanned' ? 'easy' : difficulty
+    setDifficulty(next)
+    startNewPuzzle(next, !diagonal)
   }
 
   function handleCellClick(r: number, c: number) {
@@ -111,7 +86,7 @@ function Sudoku() {
     next[r][c] = d
     setGrid(next)
 
-    if (isComplete(next) && findConflicts(next).size === 0) {
+    if (isComplete(next) && findConflicts(next, diagonal).size === 0) {
       const elapsedMs = Math.round(performance.now() - startedAt)
       recordResult('sudoku', { completed: true, elapsedMs, details: difficulty })
       setSummary(getSummary('sudoku'))
@@ -141,7 +116,17 @@ function Sudoku() {
             {t(`sudoku.difficulty.${d}`)}
           </button>
         ))}
+        <button
+          type="button"
+          className={`${styles.diffButton} ${diagonal ? styles.active : ''}`}
+          aria-pressed={diagonal}
+          onClick={handleDiagonalToggle}
+        >
+          {t('sudoku.diagonal')}
+        </button>
       </div>
+
+      {diagonal && <p className={styles.rule}>{t('sudoku.diagonalRule')}</p>}
 
       <div className={`${styles.status} ${won ? styles.won : ''}`}>
         {won ? t('sudoku.status.solved') : revealed ? t('sudoku.status.revealed') : t('sudoku.status.clues', { count: puzzle.clueCount })}
@@ -155,6 +140,7 @@ function Sudoku() {
             const hasConflict = conflicts.has(`${r}-${c}`)
             const classNames = [
               styles.cell,
+              diagonal && diagonalsOf(r, c).length > 0 ? styles.diagonal : '',
               isGiven ? styles.given : '',
               isSelected ? styles.selected : '',
               hasConflict ? styles.conflict : '',

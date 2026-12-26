@@ -13,6 +13,7 @@ import {
   type Point,
 } from '../../shared/imageProcessing/imageProcessing'
 import { pixelBufferToCanvas, upscaleCanvas, warpFromImage } from '../../shared/imageProcessing/canvasHelpers'
+import { diagonalsOf } from '../../domain/sudoku/rules'
 import { countSolutions, solveOne } from '../../domain/sudoku/solver'
 import type { Grid, Puzzle } from '../../domain/sudoku/types'
 import { emptyGrid } from '../../domain/sudoku/types'
@@ -38,7 +39,7 @@ const INK_THRESHOLD = 0.025
 const CENTRE_MARGIN = 0.28
 
 type Status = 'upload' | 'corners' | 'scanning' | 'review' | 'error'
-type Validation = { kind: 'none' } | { kind: 'unresolved' } | { kind: 'unsolvable' } | { kind: 'multiple'; puzzle: Puzzle } | { kind: 'unique'; puzzle: Puzzle }
+type Validation = { kind: 'none' } | { kind: 'unresolved' } | { kind: 'unsolvable' } | { kind: 'multiple'; puzzle: Puzzle } | { kind: 'unique'; puzzle: Puzzle; foundDiagonal?: boolean }
 
 function parseDigit(text: string): number {
   const match = text.match(/[1-9]/)
@@ -71,6 +72,7 @@ function ScanSudoku() {
   const [cellImages, setCellImages] = useState<Record<string, string>>({})
   const [selected, setSelected] = useState<{ r: number; c: number } | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [diagonal, setDiagonal] = useState(false)
   const [validation, setValidation] = useState<Validation>({ kind: 'none' })
   const [displaySize, setDisplaySize] = useState<{ width: number; height: number } | null>(null)
 
@@ -262,6 +264,7 @@ function ScanSudoku() {
       setResultGrid(grid)
       setUnread(missed)
       setCellImages(images)
+      setDiagonal(false)
       setValidation({ kind: 'none' })
       // Open on the first cell needing attention, so the work starts already pointed at it.
       setSelected(nextUnread(missed, null, GRID_SIZE))
@@ -309,24 +312,35 @@ function ScanSudoku() {
       setSelected(nextUnread(unread, null, GRID_SIZE))
       return
     }
-    const count = countSolutions(resultGrid, 2)
+    let useDiagonal = diagonal
+    let count = countSolutions(resultGrid, 2, useDiagonal)
+    // Several solutions usually mean a rule is missing rather than a digit. If the diagonals
+    // settle it, that is the puzzle: a printed Sudoku always has exactly one solution.
+    const foundDiagonal = !useDiagonal && count > 1 && countSolutions(resultGrid, 2, true) === 1
+    if (foundDiagonal) {
+      useDiagonal = true
+      count = 1
+      setDiagonal(true)
+    }
     if (count === 0) {
       setValidation({ kind: 'unsolvable' })
       return
     }
-    const solution = solveOne(resultGrid)!
+    const solution = solveOne(resultGrid, undefined, useDiagonal)!
     const puzzle: Puzzle = {
       clues: resultGrid.map((row) => [...row]),
       solution,
       difficulty: 'hard',
       clueCount: countClues(resultGrid),
+      diagonal: useDiagonal,
     }
-    setValidation(count === 1 ? { kind: 'unique', puzzle } : { kind: 'multiple', puzzle })
+    setValidation(count === 1 ? { kind: 'unique', puzzle, foundDiagonal } : { kind: 'multiple', puzzle })
   }
 
-  // No Sudoku with fewer than 17 digits has a single solution, so the photo was misread.
+  // No Sudoku with fewer than 17 digits has a single solution (12 with the diagonal rule),
+  // so the photo was misread.
   const clueTotal = resultGrid ? countClues(resultGrid) : 0
-  const tooFew = clueTotal + unread.size < 17
+  const tooFew = clueTotal + unread.size < (diagonal ? 12 : 17)
 
   function handlePlay() {
     if (validation.kind !== 'unique' && validation.kind !== 'multiple') return
@@ -411,12 +425,25 @@ function ScanSudoku() {
             </div>
           )}
 
+          <label className={styles.option}>
+            <input
+              type="checkbox"
+              checked={diagonal}
+              onChange={(e) => {
+                setDiagonal(e.target.checked)
+                setValidation({ kind: 'none' })
+              }}
+            />
+            {t('scanSudoku.diagonalOption')}
+          </label>
+
           <div className={sudokuStyles.grid}>
             {resultGrid.map((row, r) =>
               row.map((value, c) => {
                 const isSelected = selected?.r === r && selected?.c === c
                 const classNames = [
                   sudokuStyles.cell,
+                  diagonal && diagonalsOf(r, c).length > 0 ? sudokuStyles.diagonal : '',
                   unread.has(cellKey(r, c)) ? styles.unreadCell : '',
                   isSelected ? sudokuStyles.selected : '',
                   c % 3 === 2 && c !== 8 ? sudokuStyles.boxRight : '',
@@ -479,7 +506,7 @@ function ScanSudoku() {
           {validation.kind === 'multiple' && (
             <p className={`${styles.validationBox} ${styles.warn}`}>{t('scanSudoku.validation.multiple')}</p>
           )}
-          {validation.kind === 'unique' && <p className={styles.validationBox}>{t('scanSudoku.validation.unique')}</p>}
+          {validation.kind === 'unique' && <p className={styles.validationBox}>{t(validation.foundDiagonal ? 'scanSudoku.validation.foundDiagonal' : 'scanSudoku.validation.unique')}</p>}
 
           <div className={styles.toolbar}>
             <button type="button" className={styles.button} onClick={handleResetAll}>
