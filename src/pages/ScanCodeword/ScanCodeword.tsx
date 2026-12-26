@@ -108,7 +108,14 @@ function ScanCodeword() {
       setStatus('corners')
       URL.revokeObjectURL(url)
     }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      setErrorMessage(t('common.photoUnreadable'))
+      setStatus('error')
+    }
     img.src = url
+    // Lets the same file be chosen again; otherwise the browser reports no change.
+    e.target.value = ''
   }
 
   function handleCanvasClick(e: React.MouseEvent<HTMLCanvasElement>) {
@@ -162,7 +169,7 @@ function ScanCodeword() {
       // MAX_DISPLAY_WIDTH and has the corner markers drawn over it.
       const ordered = orderCorners(corners as [Point, Point, Point, Point])
       const warpSize = gridSize * CELL_PX
-      const warped = warpFromImage(img, ordered, canvas.width, warpSize)
+      const warped = warpFromImage(img, ordered, canvas.width, warpSize, CELL_PX)
 
       const nextBlack: boolean[][] = []
       for (let r = 0; r < gridSize; r++) {

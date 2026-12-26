@@ -22,6 +22,7 @@
     "gridSize": "Grid size",
     "cornersHint": "Tap the 4 corners of the grid, in any order. ({{count}}/4)",
     "scanFailed": "Scan failed: {{message}}",
+    "photoUnreadable": "the photo could not be opened. Take it again, or choose a JPEG or PNG.",
     "solvedStreak": "Solved: {{solved}} · Streak: {{streak}}",
     "scanningProgress": "Scanning cell {{current}} / {{total}}…",
     "across": "Across",

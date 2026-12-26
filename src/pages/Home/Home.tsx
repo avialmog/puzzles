@@ -27,6 +27,8 @@ function Home() {
 
   return (
     <div className={styles.page}>
+      {/* Decorative: the heading right below it already names the app. */}
+      <img className={styles.logo} src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={72} height={72} />
       <h1>{t('app.title')}</h1>
       <p className={styles.subtitle}>{t('home.subtitle')}</p>
       <div className={styles.grid}>

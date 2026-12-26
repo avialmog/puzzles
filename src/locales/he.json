@@ -22,6 +22,7 @@
     "gridSize": "גודל הלוח",
     "cornersHint": "הקש על 4 הפינות של הלוח, בכל סדר שתרצה. ({{count}}/4)",
     "scanFailed": "הסריקה נכשלה: {{message}}",
+    "photoUnreadable": "לא ניתן לפתוח את התמונה. צלם שוב, או בחר תמונת JPEG או PNG.",
     "solvedStreak": "נפתרו: {{solved}} · רצף: {{streak}}",
     "scanningProgress": "סורק תא {{current}} / {{total}}…",
     "across": "מאוזן",

@@ -123,7 +123,14 @@ function ScanSudoku() {
       setStatus('corners')
       URL.revokeObjectURL(url)
     }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      setErrorMessage(t('common.photoUnreadable'))
+      setStatus('error')
+    }
     img.src = url
+    // Lets the same file be chosen again; otherwise the browser reports no change.
+    e.target.value = ''
   }
 
   function handleCanvasClick(e: React.MouseEvent<HTMLCanvasElement>) {
@@ -142,7 +149,7 @@ function ScanSudoku() {
 
   function handleResetAll() {
     setCorners([])
-    setStatus('corners')
+    setStatus(displaySize ? 'corners' : 'upload')
     setErrorMessage(null)
     setUnread(new Set())
     setCellImages({})
@@ -162,7 +169,7 @@ function ScanSudoku() {
       // Read the original image, not the preview canvas: the preview is capped at
       // MAX_DISPLAY_WIDTH and has the corner markers drawn over it.
       const ordered = orderCorners(corners as [Point, Point, Point, Point])
-      const warped = warpFromImage(img, ordered, canvas.width, WARP_SIZE)
+      const warped = warpFromImage(img, ordered, canvas.width, WARP_SIZE, CELL_PX)
 
       // Two readers over the same glyph. SINGLE_CHAR is the honest description of a Sudoku
       // cell and wins most of the time, but it is also the strictest: it commits to one

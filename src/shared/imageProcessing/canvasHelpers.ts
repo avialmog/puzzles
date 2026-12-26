@@ -1,4 +1,4 @@
-import { estimateGridSize, scalePoints, warpToSquare, type Point, type PixelBuffer } from './imageProcessing'
+import { estimateGridSize, flattenLighting, scalePoints, warpToSquare, type Point, type PixelBuffer } from './imageProcessing'
 
 const DETECT_WARP_SIZE = 400
 
@@ -41,16 +41,20 @@ function fullResBuffer(img: HTMLImageElement): { buffer: PixelBuffer; scale: num
  * `displayWidth` is the width of the preview canvas the corners were tapped on; the
  * corners are rescaled from it into image space. Warping costs one pass per *output*
  * pixel, so a sharper source is no slower — only the one-time read of the image is.
+ *
+ * The lighting is evened out here, so every scan screen gets it.
+ * Pass `cellPx`, the size of one cell in the output, to handle sharp shadows as well.
  */
 export function warpFromImage(
   img: HTMLImageElement,
   displayCorners: Quad,
   displayWidth: number,
   outputSize: number,
+  cellPx?: number,
 ): PixelBuffer {
   const { buffer, scale } = fullResBuffer(img)
   const factor = (img.naturalWidth / displayWidth) * scale
-  return warpToSquare(buffer, scalePoints(displayCorners, factor), outputSize)
+  return flattenLighting(warpToSquare(buffer, scalePoints(displayCorners, factor), outputSize), cellPx)
 }
 
 /** Best-effort auto-detect of a square grid's cell count, read from the original image. */

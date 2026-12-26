@@ -194,6 +194,141 @@ export function extractCell(buffer: PixelBuffer, bounds: CellBounds): PixelBuffe
   return { width: size, height: size, data }
 }
 
+/** Luminance the paper is brought up to by `flattenLighting`. */
+const PAPER_LEVEL = 235
+
+/** Sliding max or min over a square window, on a `size` x `size` grid of tiles. */
+function tileFilter(tiles: number[], size: number, radius: number, pick: (...v: number[]) => number): number[] {
+  return tiles.map((_, i) => {
+    const cx = i % size
+    const cy = (i - cx) / size
+    let best = tiles[i]
+    for (let y = Math.max(0, cy - radius); y <= Math.min(size - 1, cy + radius); y++) {
+      for (let x = Math.max(0, cx - radius); x <= Math.min(size - 1, cx + radius); x++) {
+        best = pick(best, tiles[y * size + x])
+      }
+    }
+    return best
+  })
+}
+
+/** Sliding max or min along one axis of a single-channel image, by brute force. */
+function slide(src: Uint8ClampedArray, width: number, height: number, radius: number, vertical: boolean, max: boolean): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(src.length)
+  const length = vertical ? height : width
+  const lines = vertical ? width : height
+  const step = vertical ? width : 1
+  for (let line = 0; line < lines; line++) {
+    const start = vertical ? line : line * width
+    for (let p = 0; p < length; p++) {
+      const to = Math.min(length - 1, p + radius)
+      let i = start + Math.max(0, p - radius) * step
+      let best = src[i]
+      for (const end = start + to * step; i <= end; i += step) {
+        if (max ? src[i] > best : src[i] < best) best = src[i]
+      }
+      out[start + p * step] = best
+    }
+  }
+  return out
+}
+
+/**
+ * The page with its print removed: strokes narrower than the window vanish, while broad
+ * features, including the edge of a shadow, stay exactly where they are.
+ */
+function removeStrokes(buffer: PixelBuffer, radius: number): Uint8ClampedArray {
+  const { width, height } = buffer
+  let plane = new Uint8ClampedArray(width * height)
+  for (let i = 0; i < plane.length; i++) plane[i] = luminanceAt(buffer, i * 4)
+  for (const max of [true, false]) {
+    plane = slide(plane, width, height, radius, false, max) as typeof plane
+    plane = slide(plane, width, height, radius, true, max) as typeof plane
+  }
+  return plane
+}
+
+/** Half the stroke-removal window, as a share of a cell. Wider than any printed stroke. */
+const STROKE_RADIUS = 0.15
+
+/**
+ * Below this share of the surrounding paper level, a broad dark area is a black crossword
+ * cell. Above it, it is paper in shadow.
+ */
+const BLACK_CELL_LEVEL = 0.3
+
+/**
+ * Evens out the lighting of a photographed puzzle, so paper is bright everywhere.
+ *
+ * `inkRatio` calls anything under a fixed luminance ink. That holds for a screenshot, but
+ * in a photo taken indoors the paper itself can sit below it, and then every empty cell
+ * counts as ink: a Sudoku came back with all its blanks marked unreadable, and a crossword
+ * came back solid black.
+ *
+ * The paper level is measured per tile, as a high percentile so print does not drag it
+ * down. A max filter followed by a min filter then carries paper across black crossword
+ * cells, which contain none of their own.
+ *
+ * Tiles are too coarse for the sharp shadow of a hand or a phone, which can cross the
+ * middle of a digit. When `cellPx` is given, paper is measured again at every pixel.
+ */
+export function flattenLighting(buffer: PixelBuffer, cellPx?: number, tileCount = 24, radius = 3): PixelBuffer {
+  const { width, height } = buffer
+  const n = Math.max(1, Math.min(tileCount, width, height))
+
+  const levels: number[] = []
+  for (let ty = 0; ty < n; ty++) {
+    for (let tx = 0; tx < n; tx++) {
+      const x0 = Math.floor((tx * width) / n)
+      const x1 = Math.floor(((tx + 1) * width) / n)
+      const y0 = Math.floor((ty * height) / n)
+      const y1 = Math.floor(((ty + 1) * height) / n)
+
+      const histogram = new Array(256).fill(0)
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) histogram[Math.round(luminanceAt(buffer, (y * width + x) * 4))]++
+      }
+
+      let remaining = (x1 - x0) * (y1 - y0) * 0.2
+      let level = 255
+      while (level > 0 && remaining > histogram[level]) remaining -= histogram[level--]
+      levels.push(level)
+    }
+  }
+
+  const local = cellPx ? removeStrokes(buffer, Math.max(1, Math.round(cellPx * STROKE_RADIUS))) : null
+  const paper = tileFilter(tileFilter(levels, n, radius, Math.max), n, radius, Math.min)
+
+  const data = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < height; y++) {
+    // Tile centres are where the levels were measured; interpolate between them.
+    const gy = clamp(((y + 0.5) * n) / height - 0.5, 0, n - 1)
+    const gy0 = Math.floor(gy)
+    const gy1 = Math.min(gy0 + 1, n - 1)
+    const fy = gy - gy0
+    for (let x = 0; x < width; x++) {
+      const gx = clamp(((x + 0.5) * n) / width - 0.5, 0, n - 1)
+      const gx0 = Math.floor(gx)
+      const gx1 = Math.min(gx0 + 1, n - 1)
+      const fx = gx - gx0
+      const top = paper[gy0 * n + gx0] * (1 - fx) + paper[gy0 * n + gx1] * fx
+      const bottom = paper[gy1 * n + gx0] * (1 - fx) + paper[gy1 * n + gx1] * fx
+      let level = top * (1 - fy) + bottom * fy
+      if (local && local[y * width + x] > level * BLACK_CELL_LEVEL) level = local[y * width + x]
+      // Floored so that a photo of nothing but darkness is not amplified into noise.
+      const gain = PAPER_LEVEL / Math.max(30, level)
+
+      const i = (y * width + x) * 4
+      data[i] = buffer.data[i] * gain
+      data[i + 1] = buffer.data[i + 1] * gain
+      data[i + 2] = buffer.data[i + 2] * gain
+      data[i + 3] = buffer.data[i + 3]
+    }
+  }
+
+  return { width, height, data }
+}
+
 /** Fraction of pixels darker than `threshold`, ignoring a margin around the edge where grid lines live. */
 export function inkRatio(buffer: PixelBuffer, threshold = 128, marginRatio = 0.12): number {
   const margin = Math.round(buffer.width * marginRatio)

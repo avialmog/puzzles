@@ -5,6 +5,11 @@
   text-align: center;
 }
 
+.logo {
+  display: block;
+  margin: 0 auto 12px;
+}
+
 .subtitle {
   color: var(--text-muted);
   margin-bottom: 32px;
