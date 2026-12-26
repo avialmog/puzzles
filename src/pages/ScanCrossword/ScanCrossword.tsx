@@ -7,6 +7,8 @@ import { sliceAnswer } from '../../domain/crossword/answer'
 import { parseClueListText } from '../../domain/crossword/clueListParser'
 import type { CrosswordSlot, SolveCrosswordRequest } from '../../domain/crossword/types'
 import BackLink from '../../shared/nav/BackLink'
+import { SavedPhotoList, SavePhotoButton } from '../../shared/scan/SavedPhotoControls'
+import { fromFractions, type LoadedPhoto, type SavedPhoto } from '../../shared/scan/savedPhotos'
 import { apiUrl, SOLVE_CROSSWORD } from '../../shared/api/api'
 import { puzzleLanguageFrom } from '../../shared/i18n/puzzleLanguage'
 import { createTextWorker } from '../../shared/scan/ocr'
@@ -53,6 +55,7 @@ function ScanCrossword() {
   const [gridSize, setGridSize] = useState(DEFAULT_SIZE)
   const [status, setStatus] = useState<Status>('upload')
   const [corners, setCorners] = useState<Point[]>([])
+  const [photo, setPhoto] = useState<LoadedPhoto | null>(null)
   const [displaySize, setDisplaySize] = useState<{ width: number; height: number } | null>(null)
   const [black, setBlack] = useState<boolean[][] | null>(null)
   const [acrossText, setAcrossText] = useState('')
@@ -110,7 +113,19 @@ function ScanCrossword() {
     const file = e.target.files?.[0]
     if (!file) return
 
-    const url = URL.createObjectURL(file)
+    loadPhoto({ blob: file })
+    // Lets the same file be chosen again; otherwise the browser reports no change.
+    e.target.value = ''
+  }
+
+  function handleOpenSaved(saved: SavedPhoto) {
+    if (saved.gridSize) setGridSize(saved.gridSize)
+    loadPhoto({ blob: saved.blob, id: saved.id }, saved.corners)
+  }
+
+  /** `savedCorners` are fractions of the image, as stored with a saved photo. */
+  function loadPhoto(next: LoadedPhoto, savedCorners: Point[] = []) {
+    const url = URL.createObjectURL(next.blob)
     const img = new Image()
     img.onload = () => {
       const scale = Math.min(1, MAX_DISPLAY_WIDTH / img.naturalWidth)
@@ -118,19 +133,25 @@ function ScanCrossword() {
       const displayHeight = Math.round(img.naturalHeight * scale)
 
       imageRef.current = img
-      setDisplaySize({ width: displayWidth, height: displayHeight })
-      setCorners([])
+      const size = { width: displayWidth, height: displayHeight }
+      setPhoto(next)
+      setDisplaySize(size)
+      setCorners(fromFractions(savedCorners, size))
+      setErrorMessage(null)
       setStatus('corners')
       URL.revokeObjectURL(url)
     }
     img.onerror = () => {
       URL.revokeObjectURL(url)
+      // Kept as the current photo so that it can be saved, but there is nothing to show.
+      imageRef.current = null
+      setPhoto(next)
+      setDisplaySize(null)
+      setCorners([])
       setErrorMessage(t('common.photoUnreadable'))
       setStatus('error')
     }
     img.src = url
-    // Lets the same file be chosen again; otherwise the browser reports no change.
-    e.target.value = ''
   }
 
   function handleCanvasClick(e: React.MouseEvent<HTMLCanvasElement>) {
@@ -493,6 +514,20 @@ function ScanCrossword() {
             </button>
           </div>
         </>
+      )}
+
+      {photo && status !== 'upload' && (
+        <SavePhotoButton
+          mode="crossword"
+          photo={photo}
+          corners={corners}
+          displaySize={displaySize}
+          gridSize={gridSize}
+          onSaved={(id) => setPhoto({ ...photo, id })}
+        />
+      )}
+      {(status === 'upload' || status === 'corners' || status === 'error') && (
+        <SavedPhotoList mode="crossword" current={photo} onOpen={handleOpenSaved} />
       )}
     </div>
   )

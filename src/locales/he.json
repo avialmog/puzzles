@@ -29,6 +29,16 @@
     "down": "מאונך",
     "solved": "נפתר!"
   },
+  "savedPhotos": {
+    "title": "תמונות שנשמרו לבדיקה",
+    "save": "שמור תמונה לבדיקה",
+    "saved": "התמונה נשמרה ✓",
+    "saveFailed": "השמירה נכשלה: {{message}}",
+    "open": "פתח",
+    "download": "הורד",
+    "delete": "מחק",
+    "confirmDelete": "למחוק את התמונה השמורה?"
+  },
   "home": {
     "subtitle": "בחר חידה לשחק",
     "solved": "נפתרו: {{count}}",

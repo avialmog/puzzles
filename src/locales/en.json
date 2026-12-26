@@ -29,6 +29,16 @@
     "down": "Down",
     "solved": "Solved!"
   },
+  "savedPhotos": {
+    "title": "Photos saved for testing",
+    "save": "Save photo for testing",
+    "saved": "Photo saved ✓",
+    "saveFailed": "Could not save: {{message}}",
+    "open": "Open",
+    "download": "Download",
+    "delete": "Delete",
+    "confirmDelete": "Delete this saved photo?"
+  },
   "home": {
     "subtitle": "Pick a puzzle to play",
     "solved": "Solved: {{count}}",

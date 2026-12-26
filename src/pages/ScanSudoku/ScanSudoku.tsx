@@ -18,6 +18,8 @@ import { emptyGrid } from '../../domain/sudoku/types'
 import { createDigitWorker, PSM } from '../../shared/scan/ocr'
 import { cellKey, nextUnread } from './unreadCells'
 import BackLink from '../../shared/nav/BackLink'
+import { SavedPhotoList, SavePhotoButton } from '../../shared/scan/SavedPhotoControls'
+import { fromFractions, type LoadedPhoto, type SavedPhoto } from '../../shared/scan/savedPhotos'
 import sudokuStyles from '../Sudoku/Sudoku.module.css'
 import styles from '../../shared/scan/ScanUpload.module.css'
 
@@ -50,6 +52,7 @@ function ScanSudoku() {
 
   const [status, setStatus] = useState<Status>('upload')
   const [corners, setCorners] = useState<Point[]>([])
+  const [photo, setPhoto] = useState<LoadedPhoto | null>(null)
   const [progress, setProgress] = useState(0)
   const [resultGrid, setResultGrid] = useState<Grid | null>(null)
   /** Cells that held ink OCR could not read — marked so they are not mistaken for empty. */
@@ -110,7 +113,18 @@ function ScanSudoku() {
     const file = e.target.files?.[0]
     if (!file) return
 
-    const url = URL.createObjectURL(file)
+    loadPhoto({ blob: file })
+    // Lets the same file be chosen again; otherwise the browser reports no change.
+    e.target.value = ''
+  }
+
+  function handleOpenSaved(saved: SavedPhoto) {
+    loadPhoto({ blob: saved.blob, id: saved.id }, saved.corners)
+  }
+
+  /** `savedCorners` are fractions of the image, as stored with a saved photo. */
+  function loadPhoto(next: LoadedPhoto, savedCorners: Point[] = []) {
+    const url = URL.createObjectURL(next.blob)
     const img = new Image()
     img.onload = () => {
       const scale = Math.min(1, MAX_DISPLAY_WIDTH / img.naturalWidth)
@@ -118,19 +132,25 @@ function ScanSudoku() {
       const displayHeight = Math.round(img.naturalHeight * scale)
 
       imageRef.current = img
-      setDisplaySize({ width: displayWidth, height: displayHeight })
-      setCorners([])
+      const size = { width: displayWidth, height: displayHeight }
+      setPhoto(next)
+      setDisplaySize(size)
+      setCorners(fromFractions(savedCorners, size))
+      setErrorMessage(null)
       setStatus('corners')
       URL.revokeObjectURL(url)
     }
     img.onerror = () => {
       URL.revokeObjectURL(url)
+      // Kept as the current photo so that it can be saved, but there is nothing to show.
+      imageRef.current = null
+      setPhoto(next)
+      setDisplaySize(null)
+      setCorners([])
       setErrorMessage(t('common.photoUnreadable'))
       setStatus('error')
     }
     img.src = url
-    // Lets the same file be chosen again; otherwise the browser reports no change.
-    e.target.value = ''
   }
 
   function handleCanvasClick(e: React.MouseEvent<HTMLCanvasElement>) {
@@ -455,6 +475,19 @@ function ScanSudoku() {
             )}
           </div>
         </>
+      )}
+
+      {photo && status !== 'upload' && status !== 'scanning' && (
+        <SavePhotoButton
+          mode="sudoku"
+          photo={photo}
+          corners={corners}
+          displaySize={displaySize}
+          onSaved={(id) => setPhoto({ ...photo, id })}
+        />
+      )}
+      {(status === 'upload' || status === 'corners' || status === 'error') && (
+        <SavedPhotoList mode="sudoku" current={photo} onOpen={handleOpenSaved} />
       )}
     </div>
   )

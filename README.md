@@ -58,6 +58,13 @@ Reading the characters out of the cells runs **in the browser via `tesseract.js`
 cell at a time. Every scan screen then shows the result for review and correction before
 it is accepted — the OCR is not trusted.
 
+### Saving photos for testing
+
+Every scan screen can keep the current photo on the device, in IndexedDB, together with
+its corners and grid size. Opening it again restores all three, so the same scan can be
+repeated after a change to the scanner. Saved photos can also be downloaded. Nothing is
+uploaded.
+
 ### Language models
 
 Every worker is created through `shared/scan/ocr.ts`; no screen talks to `tesseract.js`
