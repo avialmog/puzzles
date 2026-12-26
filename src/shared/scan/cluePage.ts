@@ -7,7 +7,7 @@ type Quad = [Point, Point, Point, Point]
 /** Width of one grid cell in the straightened clue text. Large enough for small print. */
 const CELL_PX = 150
 /** Clues are often set wider than the grid: how much to take on each side, as a share of it. */
-const SIDE_SHARE = 0.45
+const SIDE_SHARE = 0.7
 /** Size of the patches used to even out shadows, in grid cells: about two lines of print. */
 const TEXT_SCALE = 0.35
 /** Memory on a phone is limited, so a tall page is read at a lower resolution. */
@@ -22,12 +22,18 @@ function crop(src: PixelBuffer, x0: number, y0: number, width: number, height: n
   return { width, height, data }
 }
 
+/** A stretch of the page from left to right, in pixels. */
+interface Span {
+  from: number
+  to: number
+}
+
 /**
  * The part of the page below the grid, straightened by following the grid's own edges.
  *
- * Null when there is too little page below the grid to hold any clues.
+ * `grid` is where the grid stands above it. Null when there is too little page below the grid to hold any clues.
  */
-export function clueAreaBelow(src: PixelBuffer, corners: Quad, { cols, rows }: GridDims): PixelBuffer | null {
+export function clueAreaBelow(src: PixelBuffer, corners: Quad, { cols, rows }: GridDims): { page: PixelBuffer; grid: Span } | null {
   const toSource = computeHomography([{ x: 0, y: 0 }, { x: cols, y: 0 }, { x: cols, y: rows }, { x: 0, y: rows }], corners)
   const inside = (p: Point) => p.y >= 0 && p.y < src.height
 
@@ -40,10 +46,19 @@ export function clueAreaBelow(src: PixelBuffer, corners: Quad, { cols, rows }: G
   const margin = cols * SIDE_SHARE
   const wide = cols + 2 * margin
   const cell = Math.min(CELL_PX, Math.sqrt(MAX_PIXELS / (wide * (bottom - top))))
-  const area = resample(src, Math.round(wide * cell), Math.round((bottom - top) * cell), (x, y) =>
-    applyHomography(toSource, x / cell - margin, y / cell + top),
+  const sourceOf = (x: number, y: number) => applyHomography(toSource, x / cell - margin, y / cell + top)
+  const page = flattenLighting(
+    resample(src, Math.round(wide * cell), Math.round((bottom - top) * cell), sourceOf),
+    cell * TEXT_SCALE,
   )
-  return flattenLighting(area, cell * TEXT_SCALE)
+  // Past the edge of the photo there is nothing, not a smear of its last pixels.
+  for (let y = 0; y < page.height; y++) {
+    for (let x = 0; x < page.width; x++) {
+      const p = sourceOf(x, y)
+      if (p.x < 0 || p.y < 0 || p.x > src.width - 1 || p.y > src.height - 1) page.data.fill(255, (y * page.width + x) * 4, (y * page.width + x + 1) * 4)
+    }
+  }
+  return { page, grid: { from: margin * cell, to: (margin + cols) * cell } }
 }
 
 /** How far columns may lean, as sideways shift per pixel down. */
@@ -85,8 +100,11 @@ export function uprightColumns(page: PixelBuffer): PixelBuffer {
  * Text readers tend to run straight across neighbouring columns, which mixes two clues in
  * one line. A gap counts as one between columns when it stays clear over most of the page:
  * a heading or a drawing may cross it.
+ *
+ * With `under`, only columns at least partly below that stretch are kept. The others belong
+ * to the facing page, which has clues and headings of its own.
  */
-export function splitColumns(page: PixelBuffer, rightToLeft: boolean): PixelBuffer[] {
+export function splitColumns(page: PixelBuffer, rightToLeft: boolean, under?: Span): PixelBuffer[] {
   const { width, height, data } = page
   const bands = 24
   const bandHeight = Math.floor(height / bands)
@@ -102,7 +120,7 @@ export function splitColumns(page: PixelBuffer, rightToLeft: boolean): PixelBuff
   }
 
   const least = Math.round(width * 0.008)
-  const columns: { from: number; to: number }[] = []
+  const columns: Span[] = []
   let start = -1
   let lastBusy = -1
   for (let x = 0; x < width; x++) {
@@ -116,9 +134,21 @@ export function splitColumns(page: PixelBuffer, rightToLeft: boolean): PixelBuff
   }
   if (start !== -1) columns.push({ from: start, to: lastBusy })
 
+  // Clue numbers set well apart from the text look like a column of their own. They stand
+  // where the lines start, so on the right in Hebrew.
+  const joined: Span[] = []
+  for (const column of columns) {
+    const last = joined.at(-1)
+    const narrow = (c: Span) => c.to - c.from < width * 0.07
+    const numbers = last && (rightToLeft ? narrow(column) && !narrow(last) : narrow(last) && !narrow(column))
+    if (last && numbers && column.from - last.to < width * 0.03) last.to = column.to
+    else joined.push({ ...column })
+  }
+
   const pad = Math.round(width * 0.004)
-  const found = columns
-    .filter((c) => c.to - c.from > width * 0.08)
+  const found = joined
+    .filter((c) => c.to - c.from > width * 0.07)
+    .filter((c) => !under || (c.to > under.from && c.from < under.to))
     .map((c) => {
       const from = Math.max(0, c.from - pad)
       return crop(page, from, 0, Math.min(width, c.to + pad) - from, height)

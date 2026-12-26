@@ -11,6 +11,15 @@ export interface ReadLine {
    * also be a clue, and leaving it out would hand its number to the next one.
    */
   doubtful?: boolean
+  /** Whether the line runs to the far side of its column, so that the clue may go on below. */
+  full?: boolean
+  /**
+   * Whether something is printed where the clue number belongs, readable or not. A line with
+   * nothing there goes on from the one above, or is no clue at all.
+   */
+  numbered?: boolean
+  /** Set when the spacing shows a line here that the reader skipped. Its text is empty. */
+  lost?: boolean
 }
 
 export interface ClueNumbers {
@@ -33,7 +42,10 @@ const MARKER =
   /^[^\sא-תA-Za-z0-9(]{0,2}\s*(?:([0-9]{1,2}[וסlIO]?|[וסlIO][0-9וסlIO]?(?=\s*[.)]\s*\S)|ו{1,2}(?=\s))|[א-ת]{1,2}(?=[.)]\s*\S))?[^א-תA-Za-z0-9("]*/
 
 interface Clue {
+  /** No number is printed beside it, and the line above had no room left. */
+  continues?: boolean
   doubtful?: boolean
+  numbered?: boolean
   digits: string
   text: string
 }
@@ -47,16 +59,22 @@ function splitMarker(line: string): Clue {
 
 /** Which list a line is the heading of, if any. Tolerates a misread letter in Hebrew. */
 function headingOf(text: string): Direction | null {
+  // A heading stands alone; a clue of one short word has a number or a full stop.
+  if (/[.\d]/.test(text)) return null
   const word = text.replace(/[^א-תA-Za-z]/g, '')
   // מאונך first: misread as מאונן, it would pass for a misread מאוזן.
-  if (/^down$/i.test(word) || /^מא?ו?[נג][א-ת]?$/.test(word)) return 'down'
-  if (/^across$/i.test(word) || /^מא[א-ת]{0,2}[ןז]$/.test(word)) return 'across'
+  if (/^down$/i.test(word) || /^(?:מא?ו?|או)[נג][א-ת]?$/.test(word)) return 'down'
+  if (/^across$/i.test(word) || /^(?:מא[א-ת]{0,2}|או)[ןז]$/.test(word)) return 'across'
   return null
 }
 
+/** Books say at the foot of the page where the solutions are. */
+const FOOTER = /הפתרונות|solutions? (?:on|begin|start)/i
+
 /** How well the number printed on a line agrees with the number a clue must have. */
-function agreement({ digits, doubtful }: Clue, expected: number): number {
-  return (doubtful ? PAIRED_DOUBTFUL : PAIRED) + digitsAgreement(digits, String(expected))
+function agreement({ digits, doubtful, numbered, continues }: Clue, expected: number): number {
+  if (continues) return 0.1
+  return PAIRED * (doubtful ? DOUBT : 1) * (numbered === false && digits === '' ? DOUBT : 1) + digitsAgreement(digits, String(expected))
 }
 
 /**
@@ -64,7 +82,8 @@ function agreement({ digits, doubtful }: Clue, expected: number): number {
  * lines are missed, so using every line comes before pleasing one doubtful digit.
  */
 const PAIRED = 2
-const PAIRED_DOUBTFUL = 0.6
+/** What is left of that for each sign that a line may not be a clue. */
+const DOUBT = 0.3
 
 function digitsAgreement(digits: string, wanted: string): number {
   if (digits === '') return 0.6
@@ -112,15 +131,20 @@ export function matchClues(lines: ReadLine[], expected: ClueNumbers, language: P
 
   function assign(section: ReadLine[], entries: Entry[]) {
     const usable = section
-      .map((line) => ({ line, doubtful: line.doubtful, ...splitMarker(line.text) }))
-      .filter((clue) => (clue.text.match(LETTER[language]) ?? []).length >= 2)
+      .filter((line) => !FOOTER.test(line.text))
+      .map((line) => ({ line, doubtful: line.doubtful, numbered: line.numbered, ...splitMarker(line.text) }))
+      .map((clue, i, all) => ({
+        ...clue,
+        continues: clue.digits === '' && clue.numbered === false && i > 0 && all[i - 1].line.full === true,
+      }))
+      .filter((clue) => clue.line.lost || (clue.text.match(LETTER[language]) ?? []).length >= 2)
     let previous: { entry: Entry; line: ReadLine } | null = null
     pair(usable, entries.map((e) => e.number)).forEach((index, i) => {
       const { line, text, digits, doubtful } = usable[i]
       if (index !== -1) {
         previous = { entry: entries[index], line }
-        matched[previous.entry.direction].set(previous.entry.number, text)
-      } else if (previous && digits === '' && !doubtful) {
+        if (!line.lost) matched[previous.entry.direction].set(previous.entry.number, text)
+      } else if (previous && digits === '' && !doubtful && !line.numbered && !line.lost && previous.line.full !== false) {
         // Directly below the last clue and without a number: the rest of a long clue.
         const gap = line.top - previous.line.bottom
         if (gap > -10 && gap < (previous.line.bottom - previous.line.top) * 0.9) {
@@ -140,9 +164,13 @@ export function matchClues(lines: ReadLine[], expected: ClueNumbers, language: P
   // What stands before a DOWN heading, with no ACROSS heading seen, is the end of ACROSS.
   let current: Direction | null = firstHeading === 'down' ? 'across' : null
   const sections: Record<Direction, ReadLine[]> = { across: [], down: [] }
+  // A short first line without a full stop is that ACROSS heading, smudged.
+  const smudged = firstHeading === 'down' ? lines.findIndex((line) => /[א-תA-Za-z]/.test(line.text)) : -1
   lines.forEach((line, i) => {
+    if (i === smudged && !headings[i] && /^[^.\d]{1,6}$/.test(line.text)) return
     if (headings[i]) current = headings[i]
-    else if (current) sections[current].push(line)
+    // The wider gap below a heading is not a lost line.
+    else if (current && !(line.lost && (headings[i - 1] || headings[i + 1]))) sections[current].push(line)
   })
   assign(sections.across, all.filter((e) => e.direction === 'across'))
   assign(sections.down, all.filter((e) => e.direction === 'down'))

@@ -41,4 +41,14 @@ describe('matchClues', () => {
     expect([...matchClues(lines, { across: [20, 21, 22, 25], down: [] }, 'he').across.keys()]).toEqual([20, 21, 22, 25])
     expect(matchClues(lines, { across: [20, 21, 22, 25], down: [] }, 'he').across.get(25)).toBe('פרח בר.')
   })
+
+  it('does not give the number of the next clue to the rest of a long one', () => {
+    const lines = page('35. בגלל האויב המחזאי האירי אוהב את הבשר', 'לא מבושל.', 'לעולם זה לא מספיק.', 'שחקן בעבר.', "תחילת הפתרונות בעמ' 89")
+    lines.forEach((line, i) => Object.assign(line, { top: i * 28, bottom: i * 28 + 20, full: i === 0, numbered: i !== 1 }))
+    expect([...matchClues(lines, { across: [35, 36, 37], down: [] }, 'he').across]).toEqual([
+      [35, 'בגלל האויב המחזאי האירי אוהב את הבשר לא מבושל.'],
+      [36, 'לעולם זה לא מספיק.'],
+      [37, 'שחקן בעבר.'],
+    ])
+  })
 })

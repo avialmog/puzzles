@@ -17,11 +17,29 @@ type Quad = [Point, Point, Point, Point]
  */
 const MIN_WORD_CONFIDENCE = 70
 
+/** Room left on a line that was broken because the next word did not fit, as a share of the column. */
+const FULL_LINE_SPARE = 0.2
+
 export interface GridOnPhoto {
   /** In reading order from the top left, in preview pixels. */
   corners: Quad
   displayWidth: number
   dims: GridDims
+}
+
+/** Whether anything is printed between two edges, beside a line. A ruled line does not count. */
+function hasPrint({ width, height, data }: PixelBuffer, from: number, to: number, { top, bottom }: ReadLine): boolean {
+  // Only the middle of the line: a curved page brings the numbers above and below close.
+  const quarter = Math.round((bottom - top) / 4)
+  top += quarter
+  bottom -= quarter
+  let printed = 0
+  for (let x = Math.max(0, from + 3); x < Math.min(width, to + 3); x++) {
+    let dark = 0
+    for (let y = Math.max(0, top); y < Math.min(height, bottom); y++) if (data[(y * width + x) * 4] < 150) dark++
+    if (dark > 1 && dark < bottom - top) printed++
+  }
+  return printed >= 4
 }
 
 /**
@@ -35,33 +53,54 @@ export async function readClueLines(
   language: PuzzleLanguage,
   grid?: GridOnPhoto,
 ): Promise<ReadLine[]> {
-  let page: PixelBuffer | null
+  let page: PixelBuffer
+  let under: { from: number; to: number } | undefined
   if (grid) {
     const { buffer, tapped } = sourceQuad(img, grid.corners, grid.displayWidth)
-    page = clueAreaBelow(buffer, tapped, grid.dims)
+    const area = clueAreaBelow(buffer, tapped, grid.dims)
+    if (!area) return []
+    page = area.page
+    under = area.grid
   } else {
     const origin = { x: 0, y: 0 }
     const { buffer } = sourceQuad(img, [origin, origin, origin, origin], img.naturalWidth)
     page = uprightColumns(flattenLighting(buffer, buffer.width / 40))
   }
-  if (!page) return []
 
-  const columns = splitColumns(page, language === 'he')
+  const columns = splitColumns(page, language === 'he', under)
   // One column may also mean that the gaps were not found; then the reader looks for itself.
   const parts = columns.length > 1 ? columns.map(levelLines) : [page]
   const worker = await createTextWorker(language, columns.length > 1 ? PSM.SINGLE_BLOCK : PSM.AUTO)
   try {
     const lines: ReadLine[] = []
     for (const part of parts) {
+      const inPart: (ReadLine & { left: number; right: number })[] = []
       const { data } = await worker.recognize(pixelBufferToCanvas(part), {}, { blocks: true })
       for (const block of data.blocks ?? []) {
         for (const paragraph of block.paragraphs) {
           for (const line of paragraph.lines) {
             const clear = line.words.some((w) => w.confidence >= MIN_WORD_CONFIDENCE && /[א-תA-Za-z].*[א-תA-Za-z]/.test(w.text))
-            lines.push({ text: line.text.trim(), top: line.bbox.y0, bottom: line.bbox.y1, doubtful: !clear })
+            inPart.push({ left: line.bbox.x0, right: line.bbox.x1, text: line.text.trim(), top: line.bbox.y0, bottom: line.bbox.y1, doubtful: !clear })
           }
         }
       }
+      const clear = inPart.filter((line) => !line.doubtful)
+      const left = Math.min(...clear.map((line) => line.left))
+      const right = Math.max(...clear.map((line) => line.right))
+      const steps = inPart.slice(1).map((line, i) => line.top - inPart[i].top).sort((a, b) => a - b)
+      const step = steps[steps.length >> 1]
+      inPart.forEach(({ left: from, right: to, ...line }, i) => {
+        // Lines are evenly spaced, so a double step means one was skipped.
+        const jump = i > 0 ? (line.top - inPart[i - 1].top) / step : 1
+        if (jump > 1.65 && jump < 2.4) {
+          const middle = (line.top + inPart[i - 1].top) / 2
+          lines.push({ text: '', top: middle, bottom: middle + line.bottom - line.top, doubtful: true, lost: true })
+        }
+        const spare = language === 'he' ? from - left : right - to
+        const [start, edge] = language === 'he' ? [to, right] : [left, from]
+        const numbered = Math.abs(edge - start) < (line.bottom - line.top) * 0.8 || hasPrint(part, start, edge, line)
+        lines.push({ ...line, numbered, full: spare < (right - left) * FULL_LINE_SPARE })
+      })
     }
     return lines
   } finally {
