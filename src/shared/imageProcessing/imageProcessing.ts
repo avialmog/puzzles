@@ -197,6 +197,42 @@ export function extractCell(buffer: PixelBuffer, bounds: CellBounds): PixelBuffe
 /** Luminance the paper is brought up to by `flattenLighting`. */
 const PAPER_LEVEL = 235
 
+/**
+ * The luminance everything downstream treats as the line between ink and paper: the
+ * default of `inkRatio`, and what `separateInk` maps the photo's own line onto.
+ */
+const INK_CUT = 128
+
+/**
+ * Where a photo's own ink-to-paper line may fall, as a share of the paper level. Above the
+ * range is print showing through from the other side of the page; below it, real ink.
+ */
+const INK_CUT_RANGE = [0.45, 0.76] as const
+
+/**
+ * Moves the line between ink and paper to `INK_CUT`, in place.
+ *
+ * Print is not always black. Under a lamp the digits of a real photo came out mid-grey,
+ * just on the paper side of the fixed line, and the scan reported them as empty cells
+ * without a word. So the line is taken from the picture, and the levels either side of it
+ * are stretched to fit.
+ */
+function separateInk(buffer: PixelBuffer): void {
+  const lowest = PAPER_LEVEL * INK_CUT_RANGE[0]
+  const highest = PAPER_LEVEL * INK_CUT_RANGE[1]
+  const cut = clamp(otsuThreshold(buffer), lowest, highest)
+
+  const levels = new Uint8ClampedArray(256)
+  for (let v = 0; v < 256; v++) {
+    levels[v] = v < cut ? (v * INK_CUT) / cut : INK_CUT + ((v - cut) * (PAPER_LEVEL - INK_CUT)) / (PAPER_LEVEL - cut)
+  }
+  for (let i = 0; i < buffer.data.length; i += 4) {
+    buffer.data[i] = levels[buffer.data[i]]
+    buffer.data[i + 1] = levels[buffer.data[i + 1]]
+    buffer.data[i + 2] = levels[buffer.data[i + 2]]
+  }
+}
+
 /** Sliding max or min over a square window, on a `size` x `size` grid of tiles. */
 function tileFilter(tiles: number[], size: number, radius: number, pick: (...v: number[]) => number): number[] {
   return tiles.map((_, i) => {
@@ -271,6 +307,8 @@ const BLACK_CELL_LEVEL = 0.3
  *
  * Tiles are too coarse for the sharp shadow of a hand or a phone, which can cross the
  * middle of a digit. When `cellPx` is given, paper is measured again at every pixel.
+ *
+ * Ink is evened out as well, so that pale print still counts as ink; see `separateInk`.
  */
 export function flattenLighting(buffer: PixelBuffer, cellPx?: number, tileCount = 24, radius = 3): PixelBuffer {
   const { width, height } = buffer
@@ -326,11 +364,13 @@ export function flattenLighting(buffer: PixelBuffer, cellPx?: number, tileCount 
     }
   }
 
-  return { width, height, data }
+  const flat = { width, height, data }
+  separateInk(flat)
+  return flat
 }
 
 /** Fraction of pixels darker than `threshold`, ignoring a margin around the edge where grid lines live. */
-export function inkRatio(buffer: PixelBuffer, threshold = 128, marginRatio = 0.12): number {
+export function inkRatio(buffer: PixelBuffer, threshold = INK_CUT, marginRatio = 0.12): number {
   const margin = Math.round(buffer.width * marginRatio)
   let dark = 0
   let total = 0

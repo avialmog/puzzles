@@ -1,3 +1,4 @@
+import { alignGrid } from './alignGrid'
 import { estimateGridSize, flattenLighting, scalePoints, warpToSquare, type Point, type PixelBuffer } from './imageProcessing'
 
 const DETECT_WARP_SIZE = 400
@@ -43,7 +44,11 @@ function fullResBuffer(img: HTMLImageElement): { buffer: PixelBuffer; scale: num
  * pixel, so a sharper source is no slower — only the one-time read of the image is.
  *
  * The lighting is evened out here, so every scan screen gets it.
- * Pass `cellPx`, the size of one cell in the output, to handle sharp shadows as well.
+ * Pass `cellPx`, the size of one cell in the output, to handle sharp shadows as well
+ * and to have the corners moved onto the printed grid lines.
+ *
+ * Set `hasBlackCells` for puzzles with solid squares. In washed-out print those are no
+ * darker than paper in a sharp shadow, so the per-pixel measure would erase them.
  */
 export function warpFromImage(
   img: HTMLImageElement,
@@ -51,10 +56,13 @@ export function warpFromImage(
   displayWidth: number,
   outputSize: number,
   cellPx?: number,
+  hasBlackCells = false,
 ): PixelBuffer {
   const { buffer, scale } = fullResBuffer(img)
   const factor = (img.naturalWidth / displayWidth) * scale
-  return flattenLighting(warpToSquare(buffer, scalePoints(displayCorners, factor), outputSize), cellPx)
+  const tapped = scalePoints(displayCorners, factor)
+  const corners = cellPx ? alignGrid(buffer, tapped, Math.round(outputSize / cellPx), hasBlackCells) : tapped
+  return flattenLighting(warpToSquare(buffer, corners, outputSize), hasBlackCells ? undefined : cellPx)
 }
 
 /** Best-effort auto-detect of a square grid's cell count, read from the original image. */

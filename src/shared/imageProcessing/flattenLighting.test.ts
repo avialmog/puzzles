@@ -45,6 +45,15 @@ describe('flattenLighting', () => {
     expectOnlyDiagonal(flattenLighting(photo(digits, () => 1)))
   })
 
+  it('finds print that is grey rather than black, and ignores print showing through', () => {
+    // Levels measured on a real photo: digits at about 55% of the paper, show-through at 85%.
+    const pale = (r: number, c: number, x: number, y: number) =>
+      x < 2 || y < 2 ? 110 : digits(r, c, x, y) === 30 ? 135 : r === c + 1 && x > 15 && x < 24 ? 205 : 240
+    const photographed = photo(pale, () => 1)
+    expect(ink(photographed, 0, 0)).toBe(0)
+    expectOnlyDiagonal(flattenLighting(photographed, CELL))
+  })
+
   it('copes with light falling off across the page', () => {
     expectOnlyDiagonal(flattenLighting(photo(digits, (x, y) => 0.3 + (0.7 * (x + y)) / (2 * SIZE))))
   })

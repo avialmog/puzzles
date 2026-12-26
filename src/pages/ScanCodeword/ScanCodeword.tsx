@@ -190,7 +190,7 @@ function ScanCodeword() {
       // MAX_DISPLAY_WIDTH and has the corner markers drawn over it.
       const ordered = orderCorners(corners as [Point, Point, Point, Point])
       const warpSize = gridSize * CELL_PX
-      const warped = warpFromImage(img, ordered, canvas.width, warpSize, CELL_PX)
+      const warped = warpFromImage(img, ordered, canvas.width, warpSize, CELL_PX, true)
 
       const nextBlack: boolean[][] = []
       for (let r = 0; r < gridSize; r++) {

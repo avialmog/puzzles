@@ -29,7 +29,9 @@ const GRID_SIZE = 9
 // work with real detail instead of an upscaled 46px preview cell.
 const CELL_PX = 100
 const WARP_SIZE = GRID_SIZE * CELL_PX
-const UPSCALE = 2
+// Tesseract reads best at about the size of ordinary scanned text. Bigger is worse, not
+// better: at 180px it returned nothing for every bold 8 in a photo that it reads at 45px.
+const GLYPH_PX = 45
 const INK_THRESHOLD = 0.025
 
 type Status = 'upload' | 'corners' | 'scanning' | 'review' | 'error'
@@ -193,11 +195,11 @@ function ScanSudoku() {
 
       // Two readers over the same glyph. SINGLE_CHAR is the honest description of a Sudoku
       // cell and wins most of the time, but it is also the strictest: it commits to one
-      // character and returns nothing rather than a guess. SINGLE_BLOCK lets Tesseract
-      // locate the character itself, and it picks up digits the strict pass drops.
+      // character and returns nothing rather than a guess. SINGLE_WORD picks up digits
+      // the strict pass drops.
       const [strict, loose] = await Promise.all([
         createDigitWorker('123456789', PSM.SINGLE_CHAR),
-        createDigitWorker('123456789', PSM.SINGLE_BLOCK),
+        createDigitWorker('123456789', PSM.SINGLE_WORD),
       ])
 
       const grid = emptyGrid()
@@ -225,9 +227,12 @@ function ScanSudoku() {
               // discarded. Not a digit, and not confidently empty either.
               missed.add(cellKey(r, c))
             } else {
-              const upscaled = upscaleCanvas(pixelBufferToCanvas(glyph), UPSCALE)
-              let digit = parseDigit((await strict.recognize(upscaled)).data.text)
-              if (digit === 0) digit = parseDigit((await loose.recognize(upscaled)).data.text)
+              const picture = pixelBufferToCanvas(glyph)
+              const small = upscaleCanvas(picture, GLYPH_PX / glyph.width)
+              let digit = parseDigit((await strict.recognize(small)).data.text)
+              if (digit === 0) digit = parseDigit((await loose.recognize(small)).data.text)
+              if (digit === 0) digit = parseDigit((await loose.recognize(picture)).data.text)
+              if (digit === 0) digit = parseDigit((await strict.recognize(picture)).data.text)
               grid[r][c] = digit
 
               // There was ink here and neither pass made anything of it. Storing 0 is
