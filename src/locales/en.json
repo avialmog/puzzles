@@ -127,6 +127,7 @@
       "unique": "Looks good — uniquely solvable!",
       "unresolved": "Resolve the cells marked in yellow first. Checking now would describe a puzzle with clues missing, and \"one solution\" about the wrong grid reads as confirmation."
     },
+    "tooFewDigits": "Only {{count}} digits were found, so the photo was probably not read properly. Take it again in good light, with the camera steady and in focus.",
     "unreadHint": "{{count}} cells could not be read and are marked in yellow. Check them against the puzzle and fill them in.",
     "goToUnread": "Take me to the next unread cell",
     "cellPhotoUnread": "This is the photo of that cell. Tap the digit you can see — or ⌫ if it is empty.",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findInkBlobs, isolateGlyph, type PixelBuffer } from './imageProcessing'
+import { countHoles, findInkBlobs, isolateGlyph, isolateInk, type PixelBuffer } from './imageProcessing'
 
 /** A white buffer; `paint` darkens the pixels it is given. */
 function buffer(width: number, height: number, paint: (set: (x: number, y: number) => void) => void): PixelBuffer {
@@ -128,5 +128,44 @@ describe('isolateGlyph', () => {
       fillRect(set, 0, 14, 8, 2) // a line stub, inside the digit's rows but not touching it
     })
     expect(darkCount(isolateGlyph(b)!)).toBe(144)
+  })
+})
+
+describe('countHoles', () => {
+  /** Draws `rows` of # and . at 4 pixels a character, with white around it. */
+  function glyph(rows: string[]): PixelBuffer {
+    const scale = 4
+    const size = (Math.max(rows.length, rows[0].length) + 2) * scale
+    const data = new Uint8ClampedArray(size * size * 4).fill(255)
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (rows[Math.floor(y / scale) - 1]?.[Math.floor(x / scale) - 1] !== '#') continue
+        const i = (y * size + x) * 4
+        data[i] = data[i + 1] = data[i + 2] = 0
+      }
+    }
+    return { width: size, height: size, data }
+  }
+
+  it('tells an 8 from a 6 and a 3', () => {
+    expect(countHoles(glyph(['####', '#..#', '####', '#..#', '####']))).toBe(2)
+    expect(countHoles(glyph(['####', '#...', '####', '#..#', '####']))).toBe(1)
+    expect(countHoles(glyph(['####', '...#', '####', '...#', '####']))).toBe(0)
+  })
+})
+
+describe('isolateInk', () => {
+  it('keeps every piece of the print but not the grid line at the edge', () => {
+    const size = 60
+    const data = new Uint8ClampedArray(size * size * 4).fill(255)
+    const ink = (x0: number, y0: number, w: number, h: number) => {
+      for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) data.fill(0, (y * size + x) * 4, (y * size + x) * 4 + 3)
+    }
+    ink(0, 0, 2, 60)
+    ink(15, 20, 5, 20)
+    ink(30, 20, 5, 20)
+    const cut = isolateInk({ width: size, height: size, data }, 4)!
+    expect([cut.width, cut.height]).toEqual([20 + 8, 20 + 8])
+    expect(findInkBlobs(cut)).toHaveLength(2)
   })
 })

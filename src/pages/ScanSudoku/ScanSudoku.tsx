@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import {
   binarize,
   cellBounds,
+  countHoles,
   cropMargin,
   extractCell,
   inkRatio,
@@ -33,6 +34,8 @@ const WARP_SIZE = GRID_SIZE * CELL_PX
 // better: at 180px it returned nothing for every bold 8 in a photo that it reads at 45px.
 const GLYPH_PX = 45
 const INK_THRESHOLD = 0.025
+/** Leaves the middle 44% of a cell. */
+const CENTRE_MARGIN = 0.28
 
 type Status = 'upload' | 'corners' | 'scanning' | 'review' | 'error'
 type Validation = { kind: 'none' } | { kind: 'unresolved' } | { kind: 'unsolvable' } | { kind: 'multiple'; puzzle: Puzzle } | { kind: 'unique'; puzzle: Puzzle }
@@ -188,6 +191,9 @@ function ScanSudoku() {
     setErrorMessage(null)
 
     try {
+      // Finding the grid keeps the browser busy, so let it draw the progress bar first.
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
       // Read the original image, not the preview canvas: the preview is capped at
       // MAX_DISPLAY_WIDTH and has the corner markers drawn over it.
       const ordered = orderCorners(corners as [Point, Point, Point, Point])
@@ -213,7 +219,9 @@ function ScanSudoku() {
           const cell = extractCell(warped, bounds)
           const ratio = inkRatio(cell)
 
-          if (ratio < INK_THRESHOLD) {
+          // A digit always crosses the middle of its cell. Ink that does not is a stretch of
+          // grid line, which would otherwise be read as a 7 or a 1.
+          if (ratio < INK_THRESHOLD || inkRatio(cell, undefined, CENTRE_MARGIN) < INK_THRESHOLD) {
             grid[r][c] = 0
           } else {
             // Kept for every cell we attempt, not just the ones that fail: a wrong digit
@@ -229,7 +237,9 @@ function ScanSudoku() {
             } else {
               const picture = pixelBufferToCanvas(glyph)
               const small = upscaleCanvas(picture, GLYPH_PX / glyph.width)
-              let digit = parseDigit((await strict.recognize(small)).data.text)
+              // Only an 8 has two holes, and a bold one is what Tesseract most often misreads.
+              let digit = countHoles(glyph) === 2 ? 8 : 0
+              if (digit === 0) digit = parseDigit((await strict.recognize(small)).data.text)
               if (digit === 0) digit = parseDigit((await loose.recognize(small)).data.text)
               if (digit === 0) digit = parseDigit((await loose.recognize(picture)).data.text)
               if (digit === 0) digit = parseDigit((await strict.recognize(picture)).data.text)
@@ -314,6 +324,10 @@ function ScanSudoku() {
     setValidation(count === 1 ? { kind: 'unique', puzzle } : { kind: 'multiple', puzzle })
   }
 
+  // No Sudoku with fewer than 17 digits has a single solution, so the photo was misread.
+  const clueTotal = resultGrid ? countClues(resultGrid) : 0
+  const tooFew = clueTotal + unread.size < 17
+
   function handlePlay() {
     if (validation.kind !== 'unique' && validation.kind !== 'multiple') return
     navigate('/sudoku', { state: { scannedPuzzle: validation.puzzle } })
@@ -387,6 +401,7 @@ function ScanSudoku() {
       {status === 'review' && resultGrid && (
         <>
           <p className={styles.hint}>{t('scanSudoku.reviewHint')}</p>
+          {tooFew && <p className={`${styles.validationBox} ${styles.fail}`}>{t('scanSudoku.tooFewDigits', { count: clueTotal })}</p>}
           {unread.size > 0 && (
             <div className={`${styles.validationBox} ${styles.warn}`}>
               <p>{t('scanSudoku.unreadHint', { count: unread.size })}</p>

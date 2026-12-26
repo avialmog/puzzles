@@ -104,11 +104,15 @@ export function warpToSquare(src: PixelBuffer, corners: [Point, Point, Point, Po
     { x: 0, y: outputSize - 1 },
   ]
   const h = computeHomography(destCorners, corners)
+  return resample(src, outputSize, (x, y) => applyHomography(h, x, y))
+}
 
+/** Builds an `outputSize`-square buffer by asking `sourceOf` where in `src` each pixel comes from. */
+export function resample(src: PixelBuffer, outputSize: number, sourceOf: (x: number, y: number) => Point): PixelBuffer {
   const data = new Uint8ClampedArray(outputSize * outputSize * 4)
   for (let y = 0; y < outputSize; y++) {
     for (let x = 0; x < outputSize; x++) {
-      const { x: sx, y: sy } = applyHomography(h, x, y)
+      const { x: sx, y: sy } = sourceOf(x, y)
       const [r, g, b, a] = samplePixel(src, sx, sy)
       const i = (y * outputSize + x) * 4
       data[i] = r
@@ -207,7 +211,7 @@ const INK_CUT = 128
  * Where a photo's own ink-to-paper line may fall, as a share of the paper level. Above the
  * range is print showing through from the other side of the page; below it, real ink.
  */
-const INK_CUT_RANGE = [0.45, 0.76] as const
+const INK_CUT_RANGE = [0.45, 0.8] as const
 
 /**
  * Moves the line between ink and paper to `INK_CUT`, in place.
@@ -592,6 +596,45 @@ export function isolateGlyph(buffer: PixelBuffer, padRatio = 0.25, minAreaRatio 
   }
 
   return { width: output, height: output, data }
+}
+
+/**
+ * Everything printed inside a binarized cell, cut out and re-mounted on white.
+ *
+ * Unlike `isolateGlyph` this keeps all the pieces: a two-digit number, or a letter made of
+ * separate strokes such as ה. Residue of the grid lines, which touches the edge, is
+ * dropped. `pad` is in pixels, so the size of the print is left as it was.
+ */
+export function isolateInk(buffer: PixelBuffer, pad: number, minAreaRatio = 0.002): PixelBuffer | null {
+  const area = buffer.width * buffer.height
+  const pieces = findInkBlobs(buffer).filter((b) => b.count >= area * minAreaRatio && !touchesBorder(b, buffer))
+  if (pieces.length === 0) return null
+
+  const minX = Math.min(...pieces.map((b) => b.minX))
+  const minY = Math.min(...pieces.map((b) => b.minY))
+  const width = Math.max(...pieces.map((b) => b.maxX)) - minX + 1 + 2 * pad
+  const height = Math.max(...pieces.map((b) => b.maxY)) - minY + 1 + 2 * pad
+  const data = new Uint8ClampedArray(width * height * 4).fill(255)
+  for (const piece of pieces) {
+    for (const index of piece.pixels) {
+      const x = index % buffer.width
+      const y = (index - x) / buffer.width
+      const i = ((y - minY + pad) * width + (x - minX + pad)) * 4
+      data[i] = data[i + 1] = data[i + 2] = 0
+    }
+  }
+  return { width, height, data }
+}
+
+/**
+ * How many enclosed white areas a binarized glyph has: two in an 8, one in a 6 or a 9.
+ *
+ * Specks are ignored, as a rough print can leave pinholes in a stroke.
+ */
+export function countHoles(glyph: PixelBuffer, minAreaRatio = 0.004): number {
+  const inverted: PixelBuffer = { ...glyph, data: glyph.data.map((v, i) => (i % 4 === 3 ? v : 255 - v)) }
+  const minArea = glyph.width * glyph.height * minAreaRatio
+  return findInkBlobs(inverted).filter((b) => b.count >= minArea && !touchesBorder(b, inverted)).length
 }
 
 /** Average "darkness" (255 - luminance) along each column (or row) of the buffer. */

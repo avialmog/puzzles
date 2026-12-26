@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { binarize, cellBounds, cropMargin, extractCell, orderCorners, type Point } from '../../shared/imageProcessing/imageProcessing'
+import { binarize, cellBounds, cropMargin, extractCell, isolateInk, orderCorners, type Point } from '../../shared/imageProcessing/imageProcessing'
 import {
   detectGridSizeFromImage,
   warpFromImage,
@@ -19,7 +19,10 @@ import scanStyles from '../../shared/scan/ScanUpload.module.css'
 import styles from './ScanWordSearch.module.css'
 
 const MAX_DISPLAY_WIDTH = 420
-const CELL_PX = 40
+const CELL_PX = 100
+// Found by trying sizes on a printed Hebrew grid; Tesseract reads small print best.
+const LETTER_PAD = 10
+const LETTER_SCALE = 0.5
 const MIN_SIZE = 5
 const MAX_SIZE = 20
 const DEFAULT_SIZE = 12
@@ -187,6 +190,9 @@ function ScanWordSearch() {
     setErrorMessage(null)
 
     try {
+      // Finding the grid keeps the browser busy, so let it draw the progress bar first.
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
       // Read the original image, not the preview canvas: the preview is capped at
       // MAX_DISPLAY_WIDTH and has the corner markers drawn over it.
       const ordered = orderCorners(corners as [Point, Point, Point, Point])
@@ -202,10 +208,11 @@ function ScanWordSearch() {
         for (let c = 0; c < gridSize; c++) {
           const bounds = cellBounds(warpSize, gridSize, r, c)
           const cell = extractCell(warped, bounds)
-          const cellCanvas = pixelBufferToCanvas(binarize(cropMargin(cell)))
-          const upscaled = upscaleCanvas(cellCanvas, 4)
-          const result = await worker.recognize(upscaled)
-          grid[r][c] = firstLetterOf(result.data.text, language) || '?'
+          const letter = isolateInk(binarize(cropMargin(cell, 0.07)), LETTER_PAD)
+          const text = letter
+            ? (await worker.recognize(upscaleCanvas(pixelBufferToCanvas(letter), LETTER_SCALE))).data.text
+            : ''
+          grid[r][c] = firstLetterOf(text, language) || '?'
           done++
           setProgress(done)
         }

@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { binarize, cellBounds, cropMargin, extractCell, inkRatio, orderCorners, type Point } from '../../shared/imageProcessing/imageProcessing'
+import { binarize, cellBounds, cropMargin, extractCell, inkRatio, isolateInk, orderCorners, type Point } from '../../shared/imageProcessing/imageProcessing'
 import {
   detectGridSizeFromImage,
   warpFromImage,
   pixelBufferToCanvas,
-  upscaleCanvas,
 } from '../../shared/imageProcessing/canvasHelpers'
 import { distinctNumbers } from '../../domain/codeword/grid'
 import type { SolveCipherRequest } from '../../domain/crossword/types'
@@ -19,7 +18,11 @@ import scanStyles from '../../shared/scan/ScanUpload.module.css'
 import styles from './ScanCodeword.module.css'
 
 const MAX_DISPLAY_WIDTH = 420
-const CELL_PX = 40
+// Codeword numbers fill only a corner of the cell, so the cell has to be large for them to be
+// legible; at 40px not one was read.
+const CELL_PX = 100
+/** White space left around a number. More than this and Tesseract starts inventing digits. */
+const NUMBER_PAD = 10
 const MIN_SIZE = 5
 const MAX_SIZE = 20
 const DEFAULT_SIZE = 13
@@ -186,6 +189,9 @@ function ScanCodeword() {
     setErrorMessage(null)
 
     try {
+      // Finding the grid keeps the browser busy, so let it draw the progress bar first.
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
       // Read the original image, not the preview canvas: the preview is capped at
       // MAX_DISPLAY_WIDTH and has the corner markers drawn over it.
       const ordered = orderCorners(corners as [Point, Point, Point, Point])
@@ -214,10 +220,8 @@ function ScanCodeword() {
           if (nextBlack[r][c]) continue
           const bounds = cellBounds(warpSize, gridSize, r, c)
           const cell = extractCell(warped, bounds)
-          const cellCanvas = pixelBufferToCanvas(binarize(cropMargin(cell)))
-          const upscaled = upscaleCanvas(cellCanvas, 4)
-          const result = await worker.recognize(upscaled)
-          nextNumbers[r][c] = parseNumber(result.data.text)
+          const number = isolateInk(binarize(cropMargin(cell, 0.07)), NUMBER_PAD)
+          if (number) nextNumbers[r][c] = parseNumber((await worker.recognize(pixelBufferToCanvas(number))).data.text)
           done++
           setProgress(done)
         }

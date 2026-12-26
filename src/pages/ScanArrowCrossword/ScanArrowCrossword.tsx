@@ -188,6 +188,9 @@ function ScanArrowCrossword() {
     setErrorMessage(null)
 
     try {
+      // Finding the grid keeps the browser busy, so let it draw the progress bar first.
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
       // Read the original image, not the preview canvas: the preview is capped at
       // MAX_DISPLAY_WIDTH and has the corner markers drawn over it.
       const ordered = orderCorners(corners as [Point, Point, Point, Point])
