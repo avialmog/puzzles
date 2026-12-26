@@ -34,11 +34,12 @@ interface SaveButtonProps {
   corners: Point[]
   displaySize: { width: number; height: number } | null
   gridSize?: number
+  gridRows?: number
   onSaved: (id: number) => void
 }
 
 /** Keeps the current photo, with its corners and grid size, on this device. */
-export function SavePhotoButton({ mode, photo, corners, displaySize, gridSize, onSaved }: SaveButtonProps) {
+export function SavePhotoButton({ mode, photo, corners, displaySize, gridSize, gridRows, onSaved }: SaveButtonProps) {
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -46,7 +47,7 @@ export function SavePhotoButton({ mode, photo, corners, displaySize, gridSize, o
   const [saved, setSaved] = useState<{ blob: Blob; details: string } | null>(null)
 
   const fractions = displaySize ? toFractions(corners, displaySize) : []
-  const details = JSON.stringify([fractions, gridSize])
+  const details = JSON.stringify([fractions, gridSize, gridRows])
   const isSaved = saved !== null && saved.blob === photo.blob && saved.details === details
 
   async function handleSave() {
@@ -54,7 +55,7 @@ export function SavePhotoButton({ mode, photo, corners, displaySize, gridSize, o
     setError(null)
     try {
       const thumbnail = await makeThumbnail(photo.blob)
-      const id = await savePhoto({ id: photo.id, mode, savedAt: Date.now(), blob: photo.blob, corners: fractions, gridSize, thumbnail })
+      const id = await savePhoto({ id: photo.id, mode, savedAt: Date.now(), blob: photo.blob, corners: fractions, gridSize, gridRows, thumbnail })
       // Asks the browser not to clear the photos when space runs low. It may decline.
       void navigator.storage?.persist?.().catch(() => {})
       setSaved({ blob: photo.blob, details })

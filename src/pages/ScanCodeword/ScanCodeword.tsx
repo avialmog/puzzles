@@ -12,7 +12,7 @@ import { createDigitWorker, PSM } from '../../shared/scan/ocr'
 import BackLink from '../../shared/nav/BackLink'
 import { SavedPhotoList, SavePhotoButton } from '../../shared/scan/SavedPhotoControls'
 import { fromFractions, type LoadedPhoto, type SavedPhoto } from '../../shared/scan/savedPhotos'
-import { apiUrl, SOLVE_CROSSWORD } from '../../shared/api/api'
+import { solveCrossword } from '../../shared/api/api'
 import { puzzleLanguageFrom } from '../../shared/i18n/puzzleLanguage'
 import scanStyles from '../../shared/scan/ScanUpload.module.css'
 import styles from './ScanCodeword.module.css'
@@ -288,14 +288,7 @@ function ScanCodeword() {
     }
 
     try {
-      const res = await fetch(apiUrl(SOLVE_CROSSWORD), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(request),
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || `Request failed with status ${res.status}`)
-      setSolvedGrid(data.grid)
+      setSolvedGrid(await solveCrossword(request))
       setStatus('solved')
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err))

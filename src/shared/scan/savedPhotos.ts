@@ -21,7 +21,9 @@ export interface SavedPhoto {
   savedAt: number
   blob: Blob
   corners: Point[]
+  /** Cells across; also down, unless `gridRows` says otherwise. */
   gridSize?: number
+  gridRows?: number
   /** Small data URL for the list; empty when the photo could not be decoded. */
   thumbnail: string
 }

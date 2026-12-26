@@ -1,0 +1,70 @@
+import type { ReadLine } from '../../domain/crossword/clueMatcher'
+import type { PuzzleLanguage } from '../../domain/crossword/letters'
+import type { GridDims } from '../imageProcessing/alignGrid'
+import { pixelBufferToCanvas, sourceQuad } from '../imageProcessing/canvasHelpers'
+import { flattenLighting } from '../imageProcessing/imageProcessing'
+import type { PixelBuffer, Point } from '../imageProcessing/imageProcessing'
+import { clueAreaBelow, levelLines, splitColumns, uprightColumns } from './cluePage'
+import { createTextWorker, PSM } from './ocr'
+
+type Quad = [Point, Point, Point, Point]
+
+/**
+ * A line counts as clear when the reader is this sure of at least one real word in it.
+ *
+ * Not of the line as a whole: that is only as good as its worst word, which is usually the
+ * clue number. Drawings, rulings and show-through never give a word this clear.
+ */
+const MIN_WORD_CONFIDENCE = 70
+
+export interface GridOnPhoto {
+  /** In reading order from the top left, in preview pixels. */
+  corners: Quad
+  displayWidth: number
+  dims: GridDims
+}
+
+/**
+ * Reads every line of clues in a photo, on this device.
+ *
+ * With `grid`, the photo is the one the grid was scanned from and the clues are taken from
+ * the page below it. Without, the whole photo is clues.
+ */
+export async function readClueLines(
+  img: HTMLImageElement,
+  language: PuzzleLanguage,
+  grid?: GridOnPhoto,
+): Promise<ReadLine[]> {
+  let page: PixelBuffer | null
+  if (grid) {
+    const { buffer, tapped } = sourceQuad(img, grid.corners, grid.displayWidth)
+    page = clueAreaBelow(buffer, tapped, grid.dims)
+  } else {
+    const origin = { x: 0, y: 0 }
+    const { buffer } = sourceQuad(img, [origin, origin, origin, origin], img.naturalWidth)
+    page = uprightColumns(flattenLighting(buffer, buffer.width / 40))
+  }
+  if (!page) return []
+
+  const columns = splitColumns(page, language === 'he')
+  // One column may also mean that the gaps were not found; then the reader looks for itself.
+  const parts = columns.length > 1 ? columns.map(levelLines) : [page]
+  const worker = await createTextWorker(language, columns.length > 1 ? PSM.SINGLE_BLOCK : PSM.AUTO)
+  try {
+    const lines: ReadLine[] = []
+    for (const part of parts) {
+      const { data } = await worker.recognize(pixelBufferToCanvas(part), {}, { blocks: true })
+      for (const block of data.blocks ?? []) {
+        for (const paragraph of block.paragraphs) {
+          for (const line of paragraph.lines) {
+            const clear = line.words.some((w) => w.confidence >= MIN_WORD_CONFIDENCE && /[א-תA-Za-z].*[א-תA-Za-z]/.test(w.text))
+            lines.push({ text: line.text.trim(), top: line.bbox.y0, bottom: line.bbox.y1, doubtful: !clear })
+          }
+        }
+      }
+    }
+    return lines
+  } finally {
+    await worker.terminate()
+  }
+}

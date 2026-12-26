@@ -97,24 +97,39 @@ function samplePixel(src: PixelBuffer, x: number, y: number): [number, number, n
 
 /** Perspective-corrects the quadrilateral `corners` (TL, TR, BR, BL) in `src` into an `outputSize`-square buffer. */
 export function warpToSquare(src: PixelBuffer, corners: [Point, Point, Point, Point], outputSize: number): PixelBuffer {
+  return warpToRect(src, corners, outputSize, outputSize)
+}
+
+/** Same as `warpToSquare`, for a grid that is wider than it is tall or the other way round. */
+export function warpToRect(
+  src: PixelBuffer,
+  corners: [Point, Point, Point, Point],
+  width: number,
+  height: number,
+): PixelBuffer {
   const destCorners: [Point, Point, Point, Point] = [
     { x: 0, y: 0 },
-    { x: outputSize - 1, y: 0 },
-    { x: outputSize - 1, y: outputSize - 1 },
-    { x: 0, y: outputSize - 1 },
+    { x: width - 1, y: 0 },
+    { x: width - 1, y: height - 1 },
+    { x: 0, y: height - 1 },
   ]
   const h = computeHomography(destCorners, corners)
-  return resample(src, outputSize, (x, y) => applyHomography(h, x, y))
+  return resample(src, width, height, (x, y) => applyHomography(h, x, y))
 }
 
 /** Builds an `outputSize`-square buffer by asking `sourceOf` where in `src` each pixel comes from. */
-export function resample(src: PixelBuffer, outputSize: number, sourceOf: (x: number, y: number) => Point): PixelBuffer {
-  const data = new Uint8ClampedArray(outputSize * outputSize * 4)
-  for (let y = 0; y < outputSize; y++) {
-    for (let x = 0; x < outputSize; x++) {
+export function resample(
+  src: PixelBuffer,
+  width: number,
+  height: number,
+  sourceOf: (x: number, y: number) => Point,
+): PixelBuffer {
+  const data = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
       const { x: sx, y: sy } = sourceOf(x, y)
       const [r, g, b, a] = samplePixel(src, sx, sy)
-      const i = (y * outputSize + x) * 4
+      const i = (y * width + x) * 4
       data[i] = r
       data[i + 1] = g
       data[i + 2] = b
@@ -122,7 +137,7 @@ export function resample(src: PixelBuffer, outputSize: number, sourceOf: (x: num
     }
   }
 
-  return { width: outputSize, height: outputSize, data }
+  return { width, height, data }
 }
 
 /**
@@ -713,4 +728,81 @@ export function estimateGridSize(buffer: PixelBuffer, minSize: number, maxSize: 
   }
 
   return bestSize
+}
+
+/** How many bands `estimateGridDims` cuts the grid into, across each direction. */
+const DIM_BANDS = 20
+
+/**
+ * How often lines repeat along one direction, as a score per cell count.
+ *
+ * The grid is read in narrow bands. A line on a curved or tilted page drifts from one side
+ * of the grid to the other, but within a band it is still short and sharp. In every band
+ * the lines may start and end a little off, which covers the same drift from top to bottom.
+ */
+function repeatScores(buffer: PixelBuffer, axis: 'row' | 'col', minSize: number, maxSize: number): number[] {
+  const { width, height, data } = buffer
+  const length = axis === 'col' ? width : height
+  const other = axis === 'col' ? height : width
+  const scores = new Array<number>(maxSize + 1).fill(0)
+
+  for (let band = 0; band < DIM_BANDS; band++) {
+    const from = Math.floor((band * other) / DIM_BANDS)
+    const to = Math.floor(((band + 1) * other) / DIM_BANDS)
+    const dark = Array.from({ length }, (_, i) => {
+      let sum = 0
+      for (let j = from; j < to; j++) sum += Math.max(0, 235 - data[(axis === 'col' ? j * width + i : i * width + j) * 4])
+      return sum
+    })
+    // Keeps thin lines and drops solid squares, whose insides are as dark as their surroundings.
+    const thin = dark.map((v, i) => Math.max(0, v - (dark[Math.max(0, i - 4)] + dark[Math.min(length - 1, i + 4)]) / 2))
+    const average = thin.reduce((a, b) => a + b, 0) / length
+    if (average === 0) continue
+    const near = thin.map((_, i) => Math.min(6, Math.max(...thin.slice(Math.max(0, i - 2), i + 3)) / average))
+
+    for (let size = minSize; size <= maxSize; size++) {
+      const reach = Math.min(20, (length / size) * 0.45)
+      let best = 0
+      for (let start = -reach; start <= reach; start += 2) {
+        for (let end = -reach; end <= reach; end += 2) {
+          let sum = 0
+          for (let k = 1; k < size; k++) {
+            const t = k / size
+            sum += near[Math.round(t * length + start * (1 - t) + end * t)] ?? 0
+          }
+          best = Math.max(best, sum / (size - 1))
+        }
+      }
+      scores[size] += best / DIM_BANDS
+    }
+  }
+  return scores
+}
+
+/**
+ * Counts the columns and rows of a straightened grid.
+ *
+ * The two are found together, because cells are square: `aspect` is the width of the grid
+ * divided by its height, as photographed, and rules out pairs that would make them oblong.
+ */
+export function estimateGridDims(
+  buffer: PixelBuffer,
+  aspect: number,
+  minSize: number,
+  maxSize: number,
+): { cols: number; rows: number } {
+  const across = repeatScores(buffer, 'col', minSize, maxSize)
+  const down = repeatScores(buffer, 'row', minSize, maxSize)
+
+  const pairs: { cols: number; rows: number; score: number }[] = []
+  for (let cols = minSize; cols <= maxSize; cols++) {
+    for (let rows = minSize; rows <= maxSize; rows++) {
+      if (Math.abs(Math.log(cols / rows / aspect)) < 0.2) pairs.push({ cols, rows, score: across[cols] + down[rows] })
+    }
+  }
+  const best = pairs.reduce((a, b) => (b.score > a.score ? b : a))
+  // Every other line of a grid repeats evenly too, so prefer a finer split that fits as well.
+  return pairs
+    .filter((p) => p.cols % best.cols === 0 && p.rows % best.rows === 0 && p.score >= best.score * 0.9)
+    .reduce((a, b) => (b.cols * b.rows > a.cols * a.rows ? b : a))
 }

@@ -1,7 +1,8 @@
-import { alignGrid } from './alignGrid'
-import { estimateGridSize, flattenLighting, resample, scalePoints, warpToSquare, type Point, type PixelBuffer } from './imageProcessing'
+import { alignGrid, type GridDims } from './alignGrid'
+import { estimateGridDims, estimateGridSize, flattenLighting, resample, scalePoints, warpToRect, warpToSquare, type Point, type PixelBuffer } from './imageProcessing'
 
 const DETECT_WARP_SIZE = 400
+const DETECT_DIMS_SIZE = 600
 
 /**
  * Safari caps a canvas at roughly 16.7M pixels and silently yields a blank one past that,
@@ -58,13 +59,43 @@ export function warpFromImage(
   cellPx?: number,
   hasBlackCells = false,
 ): PixelBuffer {
+  const { buffer, tapped } = sourceQuad(img, displayCorners, displayWidth)
+  if (!cellPx) return flattenLighting(warpToSquare(buffer, tapped, outputSize))
+  const cells = Math.round(outputSize / cellPx)
+  return warpGrid(buffer, tapped, { cols: cells, rows: cells }, cellPx, hasBlackCells).grid
+}
+
+/**
+ * Like `warpFromImage`, for a grid whose sides differ. Every cell comes out `cellPx` square.
+ *
+ * Also returns where the grid's corners really are, which is closer than they were tapped.
+ */
+export function warpGridFromImage(
+  img: HTMLImageElement,
+  displayCorners: Quad,
+  displayWidth: number,
+  dims: GridDims,
+  cellPx: number,
+  hasBlackCells = false,
+): { grid: PixelBuffer; corners: Quad } {
+  const { buffer, tapped, factor } = sourceQuad(img, displayCorners, displayWidth)
+  const { grid, at } = warpGrid(buffer, tapped, dims, cellPx, hasBlackCells)
+  return { grid, corners: scalePoints<Quad>([at(0, 0), at(1, 0), at(1, 1), at(0, 1)], 1 / factor) }
+}
+
+/** The original image and the tapped corners in it, ready for reading pixels. */
+export function sourceQuad(img: HTMLImageElement, displayCorners: Quad, displayWidth: number): { buffer: PixelBuffer; tapped: Quad; factor: number } {
   const { buffer, scale } = fullResBuffer(img)
   const factor = (img.naturalWidth / displayWidth) * scale
-  const tapped = scalePoints(displayCorners, factor)
-  if (!cellPx) return flattenLighting(warpToSquare(buffer, tapped, outputSize))
-  const gridToImage = alignGrid(buffer, tapped, Math.round(outputSize / cellPx), hasBlackCells)
-  const warped = resample(buffer, outputSize, (x, y) => gridToImage(x / outputSize, y / outputSize))
-  return flattenLighting(warped, hasBlackCells ? undefined : cellPx)
+  return { buffer, tapped: scalePoints(displayCorners, factor), factor }
+}
+
+function warpGrid(buffer: PixelBuffer, tapped: Quad, dims: GridDims, cellPx: number, hasBlackCells: boolean) {
+  const width = dims.cols * cellPx
+  const height = dims.rows * cellPx
+  const gridToImage = alignGrid(buffer, tapped, dims, hasBlackCells)
+  const warped = resample(buffer, width, height, (x, y) => gridToImage(x / width, y / height))
+  return { grid: flattenLighting(warped, hasBlackCells ? undefined : cellPx), at: gridToImage }
 }
 
 /** Best-effort auto-detect of a square grid's cell count, read from the original image. */
@@ -78,6 +109,29 @@ export function detectGridSizeFromImage(
   if (!img || displayWidth <= 0) return null
   try {
     return estimateGridSize(warpFromImage(img, displayCorners, displayWidth, DETECT_WARP_SIZE), minSize, maxSize)
+  } catch {
+    return null
+  }
+}
+
+const side = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
+
+/** Best-effort count of a grid's columns and rows, read from the original image. */
+export function detectGridDimsFromImage(
+  img: HTMLImageElement | null,
+  displayCorners: Quad,
+  displayWidth: number,
+  minSize: number,
+  maxSize: number,
+): GridDims | null {
+  if (!img || displayWidth <= 0) return null
+  try {
+    const { buffer, tapped } = sourceQuad(img, displayCorners, displayWidth)
+    const [tl, tr, br, bl] = tapped
+    const aspect = (side(tl, tr) + side(bl, br)) / (side(tl, bl) + side(tr, br))
+    const width = Math.round(DETECT_DIMS_SIZE * Math.sqrt(aspect))
+    const height = Math.round(DETECT_DIMS_SIZE / Math.sqrt(aspect))
+    return estimateGridDims(flattenLighting(warpToRect(buffer, tapped, width, height)), aspect, minSize, maxSize)
   } catch {
     return null
   }

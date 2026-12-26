@@ -1,4 +1,4 @@
-import { applyHomography, computeHomography, flattenLighting, warpToSquare } from './imageProcessing'
+import { applyHomography, computeHomography, flattenLighting, warpToRect } from './imageProcessing'
 import type { PixelBuffer, Point } from './imageProcessing'
 
 type Quad = [Point, Point, Point, Point]
@@ -20,11 +20,17 @@ const MAX_BEND_CELLS = 1.3
 /** Step sizes of the search, coarse to fine, in search-picture pixels. */
 const STEPS = [6, 3, 1.5, 0.75]
 
-const squareOf = (size: number): Quad => [
+/** How many cells a grid has. Crosswords are often wider than they are tall. */
+export interface GridDims {
+  cols: number
+  rows: number
+}
+
+const rectOf = (width: number, height: number): Quad => [
   { x: 0, y: 0 },
-  { x: size, y: 0 },
-  { x: size, y: size },
-  { x: 0, y: size },
+  { x: width, y: 0 },
+  { x: width, y: height },
+  { x: 0, y: height },
 ]
 
 /** Shrinks to half size by averaging, which keeps hairlines that plain sampling would skip. */
@@ -101,7 +107,7 @@ interface Shape {
 
 /** Maps grid position (0..1, 0..1) to the search picture. */
 function shapeMapper({ corners, bend }: Shape): (u: number, v: number) => Point {
-  const h = computeHomography(squareOf(1), corners)
+  const h = computeHomography(rectOf(1, 1), corners)
   // Both terms vanish at the ends, so a corner stays a corner however the sides bend.
   const side = (i: number, t: number) => 4 * t * (1 - t) * (bend[i] + bend[i + 1] * (2 * t - 1))
   // Crowding is sharpest right beside the spine, which takes one more term to follow.
@@ -117,25 +123,31 @@ function shapeMapper({ corners, bend }: Shape): (u: number, v: number) => Point 
 /** Fewer on big grids, which have lines to spare; otherwise a 20x20 would take five times as long. */
 const samplesPerCell = (cells: number) => (cells <= 10 ? 4 : cells <= 16 ? 3 : 2)
 
-/** Average ink under the lines of a `cells` x `cells` grid laid out as `shape`. */
-function lineCoverage(map: Float32Array, width: number, shape: Shape, cells: number, direction?: 'across' | 'down'): number {
+/** Average ink under the lines of a grid laid out as `shape`. */
+function lineCoverage(map: Float32Array, width: number, shape: Shape, dims: GridDims, direction?: 'across' | 'down'): number {
   const at = shapeMapper(shape)
-  const steps = cells * samplesPerCell(cells)
+  const height = map.length / width
+  const perCell = samplesPerCell(Math.max(dims.cols, dims.rows))
   let sum = 0
   let count = 0
   const add = (u: number, v: number) => {
     const p = at(u, v)
     const x = Math.round(p.x)
     const y = Math.round(p.y)
-    if (x >= 0 && y >= 0 && x < width && y < width) sum += map[y * width + x]
+    if (x >= 0 && y >= 0 && x < width && y < height) sum += map[y * width + x]
     count++
   }
-  for (let line = 0; line <= cells; line++) {
-    for (let s = 0; s < steps; s++) {
-      // Half-steps, so no sample sits on a crossing, where both directions have ink.
-      const t = (s + 0.5) / steps
-      if (direction !== 'across') add(line / cells, t)
-      if (direction !== 'down') add(t, line / cells)
+  // Half-steps, so no sample sits on a crossing, where both directions have ink.
+  const alongDown = dims.rows * perCell
+  const alongAcross = dims.cols * perCell
+  if (direction !== 'across') {
+    for (let line = 0; line <= dims.cols; line++) {
+      for (let s = 0; s < alongDown; s++) add(line / dims.cols, (s + 0.5) / alongDown)
+    }
+  }
+  if (direction !== 'down') {
+    for (let line = 0; line <= dims.rows; line++) {
+      for (let s = 0; s < alongAcross; s++) add((s + 0.5) / alongAcross, line / dims.rows)
     }
   }
   return sum / count
@@ -157,17 +169,18 @@ function settleCrossings(
   map: Float32Array,
   width: number,
   base: (u: number, v: number) => Point,
-  cells: number,
+  { cols, rows }: GridDims,
 ): (u: number, v: number) => Point {
-  const n = cells + 1
+  const height = map.length / width
+  const n = cols + 1
   const home: Point[] = []
-  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) home.push(base(c / cells, r / cells))
+  for (let r = 0; r <= rows; r++) for (let c = 0; c < n; c++) home.push(base(c / cols, r / rows))
   const shift: Point[] = home.map(() => ({ x: 0, y: 0 }))
 
   const neighbours = home.map((_, i) => {
     const r = Math.floor(i / n)
     const c = i % n
-    return [r > 0 ? i - n : -1, r < cells ? i + n : -1, c > 0 ? i - 1 : -1, c < cells ? i + 1 : -1].filter((k) => k >= 0)
+    return [r > 0 ? i - n : -1, r < rows ? i + n : -1, c > 0 ? i - 1 : -1, c < cols ? i + 1 : -1].filter((k) => k >= 0)
   })
   const inkBetween = (a: Point, b: Point) => {
     let sum = 0
@@ -175,7 +188,7 @@ function settleCrossings(
       const t = (s + 0.5) / 12
       const x = Math.round(a.x + (b.x - a.x) * t)
       const y = Math.round(a.y + (b.y - a.y) * t)
-      if (x >= 0 && y >= 0 && x < width && y < width) sum += map[y * width + x]
+      if (x >= 0 && y >= 0 && x < width && y < height) sum += map[y * width + x]
     }
     return sum / 12
   }
@@ -209,10 +222,10 @@ function settleCrossings(
   }
 
   return (u, v) => {
-    const c = Math.max(0, Math.min(cells - 1, Math.floor(u * cells)))
-    const r = Math.max(0, Math.min(cells - 1, Math.floor(v * cells)))
-    const fx = u * cells - c
-    const fy = v * cells - r
+    const c = Math.max(0, Math.min(cols - 1, Math.floor(u * cols)))
+    const r = Math.max(0, Math.min(rows - 1, Math.floor(v * rows)))
+    const fx = u * cols - c
+    const fy = v * rows - r
     const i = r * n + c
     const blend = (key: 'x' | 'y') =>
       (shift[i][key] * (1 - fx) + shift[i + 1][key] * fx) * (1 - fy) +
@@ -243,19 +256,23 @@ const BEND_MOVES = [[TOP, BOTTOM], [LEFT, RIGHT], ...FLAT.map((_, i) => [i])]
 export function alignGrid(
   src: PixelBuffer,
   tapped: Quad,
-  cells: number,
+  size: number | GridDims,
   hasBlackCells = false,
 ): (u: number, v: number) => Point {
-  const size = cells * CELL
+  const cells: GridDims = typeof size === 'number' ? { cols: size, rows: size } : size
+  const longest = Math.max(cells.cols, cells.rows)
+  const width = cells.cols * CELL
+  const height = cells.rows * CELL
   const margin = MARGIN_CELLS * CELL
-  const full = size + 2 * margin
+  const full = width + 2 * margin
+  const fullHeight = height + 2 * margin
 
   // The search picture: the tapped quad with a margin all round, straightened and evenly lit.
-  const toSource = computeHomography(squareOf(size), tapped)
-  const outer = squareOf(full).map((p) => applyHomography(toSource, p.x - margin, p.y - margin)) as Quad
-  const picture = flattenLighting(halve(warpToSquare(src, outer, full * 2)), hasBlackCells ? undefined : CELL)
+  const toSource = computeHomography(rectOf(width, height), tapped)
+  const outer = rectOf(full, fullHeight).map((p) => applyHomography(toSource, p.x - margin, p.y - margin)) as Quad
+  const picture = flattenLighting(halve(warpToRect(src, outer, full * 2, fullHeight * 2)), hasBlackCells ? undefined : CELL)
 
-  const start = squareOf(size).map((p) => ({ x: p.x + margin, y: p.y + margin })) as Quad
+  const start = rectOf(width, height).map((p) => ({ x: p.x + margin, y: p.y + margin })) as Quad
   const maxShift = MAX_SHIFT_CELLS * CELL
   const maxBend = MAX_BEND_CELLS * CELL
   const maps = STEPS.map((step) => inkMap(picture, Math.round(step * 1.5)))
@@ -333,7 +350,7 @@ export function alignGrid(
         .sort((a, b) => b.score - a.score)
         .slice(0, keep)
         .map((entry) => entry.shape)
-    const rough = rank(starts, maps[0], Math.round(270 / cells)).map((shape) => climb(shape, 0, 1))
+    const rough = rank(starts, maps[0], Math.round(270 / longest)).map((shape) => climb(shape, 0, 1))
     const finished = rank(rough, maps[1], 5).map((shape) => climb(shape, 2))
     best = rank([best, ...finished], exact, 1)[0]
 
@@ -345,7 +362,7 @@ export function alignGrid(
       seed = (seed * 48271) % 2147483647
       return (seed / 2147483647) * 2 - 1
     }
-    for (let i = 0; i < (SHAKES * 9) / cells && quality(best) < GOOD_COVERAGE; i++) {
+    for (let i = 0; i < (SHAKES * 9) / longest && quality(best) < GOOD_COVERAGE; i++) {
       const reach = CELL * (i % 3 === 0 ? 0.6 : 0.3)
       const shaken: Shape = {
         corners: best.corners.map((p, k) => ({
@@ -362,7 +379,7 @@ export function alignGrid(
   // Each direction has to hold up by itself. When a shaken photo has smeared one of them
   // away, the search lines up on columns of digits instead, and the taps are better.
   const weakest = Math.min(lineCoverage(exact, full, best, cells, 'across'), lineCoverage(exact, full, best, cells, 'down'))
-  if (weakest < MIN_COVERAGE) return (u, v) => applyHomography(toSource, u * size, v * size)
+  if (weakest < MIN_COVERAGE) return (u, v) => applyHomography(toSource, u * width, v * height)
   // Coarse first, for crossings that are well off, then fine.
   const at = [maps[1], maps[2], exact].reduce((grid, map) => settleCrossings(map, full, grid, cells), shapeMapper(best))
   return (u, v) => {

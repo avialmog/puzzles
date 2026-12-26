@@ -1,23 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { cellBounds, extractCell, inkRatio, orderCorners, type Point } from '../../shared/imageProcessing/imageProcessing'
-import { detectGridSizeFromImage, warpFromImage } from '../../shared/imageProcessing/canvasHelpers'
+import { extractCell, inkRatio, orderCorners, type Point } from '../../shared/imageProcessing/imageProcessing'
+import { detectGridDimsFromImage, warpGridFromImage } from '../../shared/imageProcessing/canvasHelpers'
 import { deriveSlots } from '../../domain/crossword/numbering'
 import { sliceAnswer } from '../../domain/crossword/answer'
-import { parseClueListText } from '../../domain/crossword/clueListParser'
+import { matchClues } from '../../domain/crossword/clueMatcher'
 import type { CrosswordSlot, SolveCrosswordRequest } from '../../domain/crossword/types'
 import BackLink from '../../shared/nav/BackLink'
 import { SavedPhotoList, SavePhotoButton } from '../../shared/scan/SavedPhotoControls'
 import { fromFractions, type LoadedPhoto, type SavedPhoto } from '../../shared/scan/savedPhotos'
-import { apiUrl, SOLVE_CROSSWORD } from '../../shared/api/api'
+import { solveCrossword } from '../../shared/api/api'
 import { puzzleLanguageFrom } from '../../shared/i18n/puzzleLanguage'
-import { createTextWorker } from '../../shared/scan/ocr'
+import { readClueLines, type GridOnPhoto } from '../../shared/scan/readClues'
 import scanStyles from '../../shared/scan/ScanUpload.module.css'
 import styles from './ScanCrossword.module.css'
 
 const MAX_DISPLAY_WIDTH = 420
 const CELL_PX = 30
 const MIN_SIZE = 3
+/** Detection starts higher: a real crossword is never this small, and tiny grids fit anything. */
+const MIN_DETECTED_SIZE = 5
 const MAX_SIZE = 25
 const DEFAULT_SIZE = 15
 const BLACK_THRESHOLD = 0.5
@@ -28,10 +30,10 @@ function cellKey(r: number, c: number): string {
   return `${r}-${c}`
 }
 
-function buildClueTemplate(slots: CrosswordSlot[], direction: 'across' | 'down'): string {
+function buildClueTemplate(slots: CrosswordSlot[], direction: 'across' | 'down', clues = new Map<number, string>()): string {
   return slots
     .filter((s) => s.direction === direction)
-    .map((s) => `${s.number}. (${s.length})`)
+    .map((s) => `${s.number}. ${clues.has(s.number) ? `${clues.get(s.number)} ` : ''}(${s.length})`)
     .join('\n')
 }
 
@@ -47,16 +49,40 @@ function parseClues(text: string): Map<number, string> {
   return map
 }
 
+function SizeInput({ id, label, value, onChange }: { id: string; label: string; value: number; onChange: (value: number) => void }) {
+  const clamp = (n: number) => Math.max(MIN_SIZE, Math.min(MAX_SIZE, n))
+  return (
+    <>
+      <label htmlFor={id}>{label}</label>
+      <input
+        key={value}
+        id={id}
+        type="number"
+        min={MIN_SIZE}
+        max={MAX_SIZE}
+        className={styles.sizeInput}
+        defaultValue={value}
+        // On leaving the box, not on every key: typing "14" would pass through 1, which is too small.
+        onBlur={(e) => onChange(clamp(Math.round(Number(e.target.value)) || value))}
+      />
+    </>
+  )
+}
+
 function ScanCrossword() {
   const { t, i18n } = useTranslation()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const imageRef = useRef<HTMLImageElement | null>(null)
+  /** Where the scanned grid was found, for reading the clues printed below it. */
+  const gridOnPhotoRef = useRef<GridOnPhoto | null>(null)
 
-  const [gridSize, setGridSize] = useState(DEFAULT_SIZE)
+  const [cols, setCols] = useState(DEFAULT_SIZE)
+  const [rows, setRows] = useState(DEFAULT_SIZE)
   const [status, setStatus] = useState<Status>('upload')
   const [corners, setCorners] = useState<Point[]>([])
   const [photo, setPhoto] = useState<LoadedPhoto | null>(null)
   const [displaySize, setDisplaySize] = useState<{ width: number; height: number } | null>(null)
+  /** As photographed, so column 0 is on the left in every language. */
   const [black, setBlack] = useState<boolean[][] | null>(null)
   const [acrossText, setAcrossText] = useState('')
   const [downText, setDownText] = useState('')
@@ -64,10 +90,18 @@ function ScanCrossword() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [cluesScanning, setCluesScanning] = useState(false)
 
+  const language = puzzleLanguageFrom(i18n.language)
+  const rightToLeft = language === 'he'
+  /**
+   * The grid in reading order: column 0 is where a word starts, so on the right in Hebrew.
+   * Numbering, solving and answers all use this, and only drawing it has to know the side.
+   */
+  const reading = useMemo(() => (black && rightToLeft ? black.map((row) => [...row].reverse()) : black), [black, rightToLeft])
+
   const slots = useMemo(() => {
-    if (!black) return []
-    return deriveSlots({ rows: gridSize, cols: gridSize, black })
-  }, [black, gridSize])
+    if (!reading) return []
+    return deriveSlots({ rows: reading.length, cols: reading[0].length, black: reading })
+  }, [reading])
 
   useEffect(() => {
     if (!displaySize) return
@@ -119,7 +153,10 @@ function ScanCrossword() {
   }
 
   function handleOpenSaved(saved: SavedPhoto) {
-    if (saved.gridSize) setGridSize(saved.gridSize)
+    if (saved.gridSize) {
+      setCols(saved.gridSize)
+      setRows(saved.gridRows ?? saved.gridSize)
+    }
     loadPhoto({ blob: saved.blob, id: saved.id }, saved.corners)
   }
 
@@ -165,14 +202,17 @@ function ScanCrossword() {
     setCorners(next)
 
     if (next.length === 4) {
-      const detected = detectGridSizeFromImage(
+      const detected = detectGridDimsFromImage(
         imageRef.current,
-        next as [Point, Point, Point, Point],
+        orderCorners(next as [Point, Point, Point, Point]),
         canvas.width,
-        MIN_SIZE,
+        MIN_DETECTED_SIZE,
         MAX_SIZE,
       )
-      if (detected) setGridSize(detected)
+      if (detected) {
+        setCols(detected.cols)
+        setRows(detected.rows)
+      }
     }
   }
 
@@ -197,15 +237,14 @@ function ScanCrossword() {
       // Read the original image, not the preview canvas: the preview is capped at
       // MAX_DISPLAY_WIDTH and has the corner markers drawn over it.
       const ordered = orderCorners(corners as [Point, Point, Point, Point])
-      const warpSize = gridSize * CELL_PX
-      const warped = warpFromImage(img, ordered, canvas.width, warpSize, CELL_PX, true)
+      const { grid: warped, corners: found } = warpGridFromImage(img, ordered, canvas.width, { cols, rows }, CELL_PX, true)
+      gridOnPhotoRef.current = { corners: found, displayWidth: canvas.width, dims: { cols, rows } }
 
       const nextBlack: boolean[][] = []
-      for (let r = 0; r < gridSize; r++) {
+      for (let r = 0; r < rows; r++) {
         const row: boolean[] = []
-        for (let c = 0; c < gridSize; c++) {
-          const bounds = cellBounds(warpSize, gridSize, r, c)
-          const cell = extractCell(warped, bounds)
+        for (let c = 0; c < cols; c++) {
+          const cell = extractCell(warped, { x: c * CELL_PX, y: r * CELL_PX, size: CELL_PX })
           row.push(inkRatio(cell, 128, 0.05) > BLACK_THRESHOLD)
         }
         nextBlack.push(row)
@@ -222,43 +261,54 @@ function ScanCrossword() {
   function handleToggleCell(r: number, c: number) {
     if (!black) return
     const next = black.map((row) => [...row])
-    next[r][c] = !next[r][c]
+    const col = rightToLeft ? next[r].length - 1 - c : c
+    next[r][col] = !next[r][col]
     setBlack(next)
   }
 
   function handleGoToClues() {
     setAcrossText(buildClueTemplate(slots, 'across'))
     setDownText(buildClueTemplate(slots, 'down'))
+    setErrorMessage(null)
     setStatus('clues')
+    // The clues are usually on the same page as the grid, so there is nothing more to ask for.
+    const img = imageRef.current
+    const grid = gridOnPhotoRef.current
+    if (img && grid) void readCluesFrom(img, new Map(), new Map(), grid)
   }
 
-  async function handleScanCluePhoto(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
-
+  /** Adds the clues found in a photo to the ones already there. */
+  async function readCluesFrom(img: HTMLImageElement, across: Map<number, string>, down: Map<number, string>, grid?: GridOnPhoto) {
     setCluesScanning(true)
     try {
-      const url = URL.createObjectURL(file)
-      const img = new Image()
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve()
-        img.onerror = () => reject(new Error('Failed to load image'))
-        img.src = url
-      })
-      URL.revokeObjectURL(url)
-
-      const worker = await createTextWorker(puzzleLanguageFrom(i18n.language))
-      const result = await worker.recognize(img)
-      await worker.terminate()
-
-      const parsed = parseClueListText(result.data.text)
-      setAcrossText(parsed.across)
-      setDownText(parsed.down)
+      const numbersOf = (direction: 'across' | 'down') => slots.filter((s) => s.direction === direction).map((s) => s.number)
+      const lines = await readClueLines(img, language, grid)
+      const found = matchClues(lines, { across: numbersOf('across'), down: numbersOf('down') }, language)
+      setAcrossText(buildClueTemplate(slots, 'across', new Map([...across, ...found.across])))
+      setDownText(buildClueTemplate(slots, 'down', new Map([...down, ...found.down])))
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err))
     } finally {
       setCluesScanning(false)
-      e.target.value = ''
+    }
+  }
+
+  async function handleScanCluePhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+
+    setErrorMessage(null)
+    const url = URL.createObjectURL(file)
+    try {
+      const img = new Image()
+      img.src = url
+      await img.decode()
+      await readCluesFrom(img, acrossClues, downClues)
+    } catch {
+      setErrorMessage(t('common.photoUnreadable'))
+    } finally {
+      URL.revokeObjectURL(url)
     }
   }
 
@@ -268,40 +318,36 @@ function ScanCrossword() {
     const missing: string[] = []
     for (const slot of slots) {
       const map = slot.direction === 'across' ? acrossClues : downClues
-      if (!map.has(slot.number)) missing.push(`${slot.number} ${slot.direction}`)
+      if (!map.has(slot.number)) missing.push(`${slot.number} ${t(`common.${slot.direction}`)}`)
     }
     return missing
-  }, [slots, acrossClues, downClues])
+  }, [slots, acrossClues, downClues, t])
+
+  // A few unread clues are no obstacle: the crossing answers usually settle them.
+  const canSolve = !cluesScanning && slots.length > 0 && missingClues.length <= slots.length / 2
 
   async function handleSolve() {
-    if (!black || missingClues.length > 0) return
+    if (!reading || !canSolve) return
 
     setStatus('solving')
     setErrorMessage(null)
 
     const request: SolveCrosswordRequest = {
       mode: 'clues',
-      language: puzzleLanguageFrom(i18n.language),
-      rows: gridSize,
-      cols: gridSize,
-      black,
+      language,
+      rows: reading.length,
+      cols: reading[0].length,
+      black: reading,
       across: slots
         .filter((s) => s.direction === 'across')
-        .map((s) => ({ number: s.number, length: s.length, clue: acrossClues.get(s.number)!, row: s.row, col: s.col })),
+        .map((s) => ({ number: s.number, length: s.length, clue: acrossClues.get(s.number) ?? '', row: s.row, col: s.col })),
       down: slots
         .filter((s) => s.direction === 'down')
-        .map((s) => ({ number: s.number, length: s.length, clue: downClues.get(s.number)!, row: s.row, col: s.col })),
+        .map((s) => ({ number: s.number, length: s.length, clue: downClues.get(s.number) ?? '', row: s.row, col: s.col })),
     }
 
     try {
-      const res = await fetch(apiUrl(SOLVE_CROSSWORD), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(request),
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || `Request failed with status ${res.status}`)
-      setSolvedGrid(data.grid)
+      setSolvedGrid(await solveCrossword(request))
       setStatus('solved')
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err))
@@ -326,19 +372,6 @@ function ScanCrossword() {
       {status === 'upload' && (
         <>
           <p className={scanStyles.hint}>{t('scanCrossword.uploadHint')}</p>
-          <div className={styles.sizeRow}>
-            <label htmlFor="cwGridSize">{t('common.gridSize')}</label>
-            <input
-              id="cwGridSize"
-              type="number"
-              min={MIN_SIZE}
-              max={MAX_SIZE}
-              className={styles.sizeInput}
-              value={gridSize}
-              onChange={(e) => setGridSize(Math.max(MIN_SIZE, Math.min(MAX_SIZE, Number(e.target.value) || DEFAULT_SIZE)))}
-            />
-            <span>x {gridSize}</span>
-          </div>
           <label className={scanStyles.fileLabel}>
             {t('common.choosePhoto')}
             <input type="file" accept="image/*" capture="environment" className={scanStyles.fileInput} onChange={handleFileChange} />
@@ -349,19 +382,12 @@ function ScanCrossword() {
       {status === 'corners' && (
         <>
           <p className={scanStyles.hint}>{t('common.cornersHint', { count: corners.length })}</p>
-          <div className={styles.sizeRow}>
-            <label htmlFor="cwGridSizeCorners">{t('common.gridSize')}</label>
-            <input
-              id="cwGridSizeCorners"
-              type="number"
-              min={MIN_SIZE}
-              max={MAX_SIZE}
-              className={styles.sizeInput}
-              value={gridSize}
-              onChange={(e) => setGridSize(Math.max(MIN_SIZE, Math.min(MAX_SIZE, Number(e.target.value) || DEFAULT_SIZE)))}
-            />
-            <span>x {gridSize}</span>
-          </div>
+          {corners.length === 4 && (
+            <div className={styles.sizeRow}>
+              <SizeInput id="cwCols" label={t('scanCrossword.columns')} value={cols} onChange={setCols} />
+              <SizeInput id="cwRows" label={t('scanCrossword.rows')} value={rows} onChange={setRows} />
+            </div>
+          )}
           <div className={scanStyles.canvasWrap}>
             <canvas ref={canvasRef} className={scanStyles.canvas} onClick={handleCanvasClick} />
           </div>
@@ -389,11 +415,11 @@ function ScanCrossword() {
         </>
       )}
 
-      {status === 'review' && black && (
+      {status === 'review' && reading && (
         <>
           <p className={scanStyles.hint}>{t('scanCrossword.reviewHint')}</p>
-          <div className={styles.cwGrid} style={{ gridTemplateColumns: `repeat(${gridSize}, 26px)` }}>
-            {black.map((row, r) =>
+          <div className={styles.cwGrid} style={{ gridTemplateColumns: `repeat(${cols}, 26px)`, direction: rightToLeft ? 'rtl' : 'ltr' }}>
+            {reading.map((row, r) =>
               row.map((isBlack, c) => {
                 const number = numberAt.get(cellKey(r, c))
                 return (
@@ -428,7 +454,6 @@ function ScanCrossword() {
             <input
               type="file"
               accept="image/*"
-              capture="environment"
               className={scanStyles.fileInput}
               onChange={handleScanCluePhoto}
               disabled={cluesScanning}
@@ -437,14 +462,15 @@ function ScanCrossword() {
           <div className={styles.clueColumns}>
             <div className={styles.clueColumn}>
               <h3>{t('common.across')}</h3>
-              <textarea className={styles.cluesTextarea} value={acrossText} onChange={(e) => setAcrossText(e.target.value)} />
+              <textarea className={styles.cluesTextarea} value={acrossText} disabled={cluesScanning} onChange={(e) => setAcrossText(e.target.value)} />
             </div>
             <div className={styles.clueColumn}>
               <h3>{t('common.down')}</h3>
-              <textarea className={styles.cluesTextarea} value={downText} onChange={(e) => setDownText(e.target.value)} />
+              <textarea className={styles.cluesTextarea} value={downText} disabled={cluesScanning} onChange={(e) => setDownText(e.target.value)} />
             </div>
           </div>
-          {missingClues.length > 0 && (
+          {errorMessage && <p className={scanStyles.errorBox}>{errorMessage}</p>}
+          {!cluesScanning && missingClues.length > 0 && (
             <p className={styles.missingClues}>{t('scanCrossword.missingClues', { list: missingClues.join(', ') })}</p>
           )}
           <div className={scanStyles.toolbar}>
@@ -455,7 +481,7 @@ function ScanCrossword() {
               type="button"
               className={`${scanStyles.button} ${scanStyles.primary}`}
               onClick={handleSolve}
-              disabled={missingClues.length > 0}
+              disabled={!canSolve}
             >
               {t('common.solve')}
             </button>
@@ -470,11 +496,11 @@ function ScanCrossword() {
         </>
       )}
 
-      {status === 'solved' && solvedGrid && black && (
+      {status === 'solved' && solvedGrid && reading && (
         <>
           <p className={scanStyles.hint}>{t('common.solved')}</p>
-          <div className={styles.cwGrid} style={{ gridTemplateColumns: `repeat(${gridSize}, 26px)` }}>
-            {black.map((row, r) =>
+          <div className={styles.cwGrid} style={{ gridTemplateColumns: `repeat(${cols}, 26px)`, direction: rightToLeft ? 'rtl' : 'ltr' }}>
+            {reading.map((row, r) =>
               row.map((isBlack, c) => (
                 <div key={cellKey(r, c)} className={`${styles.cwCell} ${styles.letter} ${isBlack ? styles.black : ''}`}>
                   {!isBlack ? solvedGrid[r]?.[c] : ''}
@@ -522,7 +548,8 @@ function ScanCrossword() {
           photo={photo}
           corners={corners}
           displaySize={displaySize}
-          gridSize={gridSize}
+          gridSize={cols}
+          gridRows={rows}
           onSaved={(id) => setPhoto({ ...photo, id })}
         />
       )}

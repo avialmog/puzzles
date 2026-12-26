@@ -12,10 +12,11 @@ export interface Env {
   ALLOWED_ORIGINS: string
 }
 
-const SOLVE_MODEL = 'claude-sonnet-5'
+// Every answer has to fit its crossings, which takes real working out.
+const SOLVE_MODEL = 'claude-opus-5-6'
 // Reading a photo is where accuracy actually decides whether the feature works,
 // so this one takes the stronger model.
-const VISION_MODEL = 'claude-opus-5'
+const VISION_MODEL = 'claude-opus-5-6'
 
 const PUZZLE_TYPES: PuzzleType[] = [
   'sudoku',
@@ -26,6 +27,8 @@ const PUZZLE_TYPES: PuzzleType[] = [
   'codeword',
 ]
 const MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+
+const SOLVE_TIMEOUT_MS = 10 * 60 * 1000
 
 // --- CORS ------------------------------------------------------------------
 // The page is served from a different origin than this Worker, which the Netlify
@@ -78,6 +81,30 @@ function isValidReadRequest(body: unknown): body is ReadGridRequest {
   )
 }
 
+/**
+ * Answers at once and sends a blank every few seconds until `work` is done.
+ *
+ * Phones and proxies drop a connection that stays silent for minutes. Blanks before a JSON
+ * document are ignored by every parser. The status is sent first, so a failure can only be
+ * reported in the body, as `error`.
+ */
+function jsonWhenReady(work: Promise<unknown>, cors: Record<string, string>): Response {
+  const encoder = new TextEncoder()
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
+  const writer = writable.getWriter()
+  const send = (text: string) => writer.write(encoder.encode(text)).catch(() => {})
+  void send(' ')
+  const timer = setInterval(() => void send(' '), 5000)
+  void work
+    .catch((err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }))
+    .then(async (result) => {
+      clearInterval(timer)
+      await send(JSON.stringify(result))
+      await writer.close().catch(() => {})
+    })
+  return new Response(readable, { status: 200, headers: { 'content-type': 'application/json', ...cors } })
+}
+
 // --- handlers --------------------------------------------------------------
 
 async function solveCrossword(body: SolveCrosswordRequest, client: Anthropic): Promise<SolveCrosswordResponse> {
@@ -99,13 +126,18 @@ async function solveCrossword(body: SolveCrosswordRequest, client: Anthropic): P
     },
   }
 
-  const message = await client.messages.create({
-    model: SOLVE_MODEL,
-    max_tokens: 4096,
-    tools: [tool],
-    tool_choice: { type: 'tool', name: tool.name },
-    messages: [{ role: 'user', content: prompt }],
-  })
+  // The tool is asked for rather than forced: a forced call is answered without thinking.
+  // Not streamed, because reading a long stream costs CPU time, which the free plan rations.
+  const message = await client.messages.create(
+    {
+      model: SOLVE_MODEL,
+      max_tokens: 20_000,
+      thinking: { type: 'adaptive' },
+      tools: [tool],
+      messages: [{ role: 'user', content: `${prompt}\n\nWhen you are done, submit the grid with the ${tool.name} tool.` }],
+    },
+    { timeout: SOLVE_TIMEOUT_MS, maxRetries: 0 },
+  )
 
   const toolUse = message.content.find((block) => block.type === 'tool_use')
   if (!toolUse || toolUse.type !== 'tool_use') throw new Error('Model did not return a solution')
@@ -170,7 +202,7 @@ export default {
     try {
       if (path === '/solve-crossword') {
         if (!isValidSolveRequest(body)) return json({ error: 'Invalid crossword request shape' }, 400, cors)
-        return json(await solveCrossword(body, client), 200, cors)
+        return jsonWhenReady(solveCrossword(body, client), cors)
       }
 
       if (path === '/read-grid') {

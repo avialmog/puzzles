@@ -1,3 +1,5 @@
+import type { SolveCrosswordRequest } from '../../domain/crossword/types'
+
 /**
  * Where the server-side endpoints live.
  *
@@ -29,3 +31,20 @@ export function apiUrl(path: string): string {
 
 export const SOLVE_CROSSWORD = '/solve-crossword'
 export const READ_GRID = '/read-grid'
+
+/**
+ * Asks the Worker to solve a crossword and returns the grid.
+ *
+ * Solving takes minutes, so the Worker answers at once and sends blanks until it is done.
+ * That fixes the status as 200 before the outcome is known, so an error may come in the body.
+ */
+export async function solveCrossword(request: SolveCrosswordRequest): Promise<string[]> {
+  const res = await fetch(apiUrl(SOLVE_CROSSWORD), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(request),
+  })
+  const data = (await res.json()) as { grid?: string[]; error?: string }
+  if (!res.ok || data.error || !data.grid) throw new Error(data.error || `Request failed with status ${res.status}`)
+  return data.grid
+}

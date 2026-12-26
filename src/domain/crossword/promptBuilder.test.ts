@@ -127,3 +127,12 @@ describe('buildCipherPrompt', () => {
     }
   })
 })
+
+describe('buildCrosswordPrompt with a Hebrew scan', () => {
+  it('says which way the rows run, and marks a clue that could not be read', () => {
+    const prompt = buildCrosswordPrompt({ ...request, language: 'he', across: [{ ...request.across[0], clue: '' }, ...request.across.slice(1)] })
+    expect(prompt).toContain('rightmost square')
+    expect(prompt).toContain('1. [clue not readable] (2)')
+    expect(buildCrosswordPrompt(request)).not.toContain('rightmost square')
+  })
+})

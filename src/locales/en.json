@@ -141,12 +141,14 @@
   },
   "scanCrossword": {
     "title": "Scan a Crossword",
-    "uploadHint": "Take or upload a photo of a crossword grid.",
+    "uploadHint": "Take or upload a photo of the whole page: the grid and its clues together.",
     "reviewHint": "Tap any cell to toggle it between black and white, then continue.",
-    "cluesHint": "Paste or type each clue after its number, or scan a photo of the printed clue list below. The (length) hints are prefilled.",
-    "missingClues": "Missing clue text for: {{list}}",
-    "scanClueButton": "Scan clue photo",
-    "scanningClues": "Reading clues…"
+    "cluesHint": "The clues are read from the same photo. Check them and fix any mistakes. If some did not fit in the photo, add a second one of the clues only.",
+    "missingClues": "Clues not read: {{list}}. Type them in, or solve without them.",
+    "scanClueButton": "Add a photo of the clues",
+    "scanningClues": "Reading clues…",
+    "columns": "Columns",
+    "rows": "Rows"
   },
   "scanArrowCrossword": {
     "title": "Scan an Arrow Crossword",

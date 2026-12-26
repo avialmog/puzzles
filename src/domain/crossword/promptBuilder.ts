@@ -20,6 +20,9 @@ function letterRule(language: PuzzleLanguage): string {
   return 'Answers are uppercase English letters only, no punctuation or spaces.'
 }
 
+/** Stands in for a clue the scan could not read; its answer comes from the crossings. */
+const UNREAD_CLUE = '[clue not readable]'
+
 function buildDiagram(request: SolveCluesRequest): string {
   const grid: string[][] = request.black.map((row) => row.map((isBlack) => (isBlack ? '#' : '.')))
 
@@ -33,7 +36,7 @@ function buildDiagram(request: SolveCluesRequest): string {
 }
 
 function formatClueList(clues: SolveCrosswordClue[]): string {
-  return clues.map((c) => `${c.number}. ${c.clue} (${c.length})`).join('\n')
+  return clues.map((c) => `${c.number}. ${c.clue || UNREAD_CLUE} (${c.length})`).join('\n')
 }
 
 export function buildCrosswordPrompt(request: SolveCluesRequest): string {
@@ -48,6 +51,10 @@ export function buildCrosswordPrompt(request: SolveCluesRequest): string {
     'DOWN clues:',
     formatClueList(request.down),
     '',
+    ...(request.language === 'he'
+      ? ['The puzzle reads right to left. Every row above, and every row of your answer, is in reading order: its first cell is the rightmost square on the page.']
+      : []),
+    'The clues were read from a photo by software, so a letter here and there may be wrong.',
     `Solve the crossword. The clues and the answers are in ${ALPHABETS[request.language].name}. Every across and down answer must be consistent with the letters it shares with crossing entries.`,
     letterRule(request.language),
   ].join('\n')

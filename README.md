@@ -92,8 +92,8 @@ since a cell there can hold a two-digit number.
 
 | Route | Used by | Model |
 |---|---|---|
-| `/solve-crossword` | the three crossword screens | `claude-sonnet-5`, text-only |
-| `/read-grid` | a separate .NET MAUI port, not this app | `claude-opus-5`, vision |
+| `/solve-crossword` | the three crossword screens | `claude-opus-5-6`, text-only, with thinking |
+| `/read-grid` | a separate .NET MAUI port, not this app | `claude-opus-5-6`, vision |
 
 Both force a tool call, so the model answers in a fixed shape rather than in prose.
 
@@ -121,8 +121,10 @@ npx wrangler secret put ANTHROPIC_API_KEY
 npx wrangler deploy
 ```
 
-Then put the deployed URL in `ALLOWED_ORIGINS` (the site's origin, not the Worker's) and
-build the app with `VITE_API_BASE` pointing at the Worker.
+`ALLOWED_ORIGINS` in `wrangler.toml` already names the published site. Build the app with
+`VITE_API_BASE` set to the address `wrangler deploy` prints.
+
+`Origin` can be forged outside a browser, so also set a monthly spend limit on the API key.
 
 ## Known gaps
 
