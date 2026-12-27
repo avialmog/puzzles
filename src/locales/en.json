@@ -199,9 +199,21 @@
     "countsDone": "All black squares agree with the clues ✓",
     "numbersLeft": "The grid now has {{have}} numbers, and the clues have {{want}}.",
     "numbersDone": "The numbering agrees with the clues ✓",
-    "noSolver": "Automatic solving is not connected on this site yet. You can still solve by hand.",
     "clearLetters": "Clear all",
     "confirmClear": "Erase everything you filled in?",
     "reading": "Reading the photo…"
+  },
+  "chatSolve": {
+    "title": "Solve with Claude, for free",
+    "intro": "This site prepares the question and Claude solves it in your own account. Keep this page open.",
+    "copy": "Copy the question",
+    "copied": "Copied ✓",
+    "copyFailed": "Copying did not work. Copy the text from here:",
+    "open": "Open Claude",
+    "openHint": "Paste the question and send it. Solving can take a few minutes.",
+    "paste": "Copy Claude's reply and paste it here:",
+    "use": "Fill in the grid",
+    "cancel": "Cancel",
+    "unreadable": "No grid of {{rows}} rows and {{cols}} columns was found in the reply. Make sure you copied the whole grid, or ask Claude to write it again."
   }
 }

@@ -1,4 +1,5 @@
 import type { SolveCrosswordRequest } from '../../domain/crossword/types'
+import { solveInChat } from '../solve/chatSolver'
 
 /**
  * Where the server-side endpoints live.
@@ -29,19 +30,20 @@ export function apiUrl(path: string): string {
   return `${base}${path}`
 }
 
-/** Whether this build knows a solver at all, so a screen can say so before anyone presses Solve. */
-export const hasSolver = base !== ''
-
 export const SOLVE_CROSSWORD = '/solve-crossword'
 export const READ_GRID = '/read-grid'
 
 /**
- * Asks the Worker to solve a crossword and returns the grid.
+ * Solves a crossword and returns the grid.
+ *
+ * A build without a solver address asks the user to carry the puzzle to a chat instead,
+ * which costs nothing.
  *
  * Solving takes minutes, so the Worker answers at once and sends blanks until it is done.
  * That fixes the status as 200 before the outcome is known, so an error may come in the body.
  */
 export async function solveCrossword(request: SolveCrosswordRequest): Promise<string[]> {
+  if (!base) return solveInChat(request)
   const res = await fetch(apiUrl(SOLVE_CROSSWORD), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

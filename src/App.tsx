@@ -10,6 +10,7 @@ import Sudoku from './pages/Sudoku/Sudoku'
 import WordScramble from './pages/WordScramble/WordScramble'
 import WordSearch from './pages/WordSearch/WordSearch'
 import LanguageSwitcher from './shared/i18n/LanguageSwitcher'
+import ChatSolveDialog from './shared/solve/ChatSolveDialog'
 
 function App() {
   return (
@@ -27,6 +28,7 @@ function App() {
         <Route path="/arrow-crossword/scan" element={<ScanArrowCrossword />} />
         <Route path="/codeword/scan" element={<ScanCodeword />} />
       </Routes>
+      <ChatSolveDialog />
     </HashRouter>
   )
 }

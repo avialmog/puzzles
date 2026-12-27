@@ -14,7 +14,7 @@ import {
   type Board,
 } from '../../domain/crossword/hiddenBlack'
 import type { Direction, HiddenKind, PuzzleLanguage } from '../../domain/crossword/types'
-import { hasSolver, solveCrossword } from '../../shared/api/api'
+import { solveCrossword } from '../../shared/api/api'
 import { puzzleLanguageFrom } from '../../shared/i18n/puzzleLanguage'
 import { detectGridDimsFromImage, warpGridFromImage } from '../../shared/imageProcessing/canvasHelpers'
 import { orderCorners, type Point } from '../../shared/imageProcessing/imageProcessing'
@@ -28,6 +28,7 @@ import { fromFractions, type LoadedPhoto, type SavedPhoto } from '../../shared/s
 import scanStyles from '../../shared/scan/ScanUpload.module.css'
 import { MAX_GRID, SizeInput } from '../../shared/scan/SizeInput'
 import HiddenBoard from './HiddenBoard'
+import { SolveCancelled } from '../../shared/solve/chatSolver'
 import styles from './HiddenCrossword.module.css'
 import { loadPuzzle, storePuzzle } from './storage'
 
@@ -187,7 +188,7 @@ function HiddenCrossword() {
       })
       setBoard(grid.map((row) => [...row].map((cell) => (cell === '?' ? '' : cell))))
     } catch (err) {
-      fail(err)
+      if (!(err instanceof SolveCancelled)) fail(err)
     }
     setStatus('board')
   }
@@ -236,7 +237,7 @@ function HiddenCrossword() {
       <SizeInput id="hcRows" label={t('scanCrossword.rows')} value={rows} onChange={setRows} />
     </div>
   )
-  const canSolve = hasSolver && across.size > 0 && down.size > 0
+  const canSolve = across.size > 0 && down.size > 0
 
   return (
     <div className={scanStyles.page}>
@@ -366,7 +367,6 @@ function HiddenCrossword() {
               {t('common.solve')}
             </button>
           </div>
-          {!hasSolver && <p className={scanStyles.hint}>{t('hiddenCrossword.noSolver')}</p>}
           <div className={styles.clueList} dir={language === 'he' ? 'rtl' : 'ltr'}>
             <h3>{t('common.across')}</h3>
             <p>{acrossText}</p>

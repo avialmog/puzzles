@@ -1,0 +1,52 @@
+.dialog {
+  box-sizing: border-box;
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 20px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+.dialog h2 {
+  margin: 0 0 8px;
+}
+
+.steps {
+  display: grid;
+  gap: 16px;
+  margin: 16px 0;
+  padding-inline-start: 24px;
+  text-align: start;
+}
+
+.steps p {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.steps textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 110px;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  /* 16px or more, or a phone zooms in when it is tapped. */
+  font: 16px/1.4 ui-monospace, monospace;
+}
+
+.link {
+  display: inline-block;
+  text-decoration: none;
+}

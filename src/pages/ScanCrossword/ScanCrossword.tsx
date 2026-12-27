@@ -12,6 +12,7 @@ import { fromFractions, type LoadedPhoto, type SavedPhoto } from '../../shared/s
 import { rotatePhoto } from '../../shared/scan/rotatePhoto'
 import { MAX_GRID, SizeInput } from '../../shared/scan/SizeInput'
 import { solveCrossword } from '../../shared/api/api'
+import { SolveCancelled } from '../../shared/solve/chatSolver'
 import { puzzleLanguageFrom } from '../../shared/i18n/puzzleLanguage'
 import { readClueLines, type GridOnPhoto } from '../../shared/scan/readClues'
 import scanStyles from '../../shared/scan/ScanUpload.module.css'
@@ -339,6 +340,7 @@ function ScanCrossword() {
       setSolvedGrid(await solveCrossword(request))
       setStatus('solved')
     } catch (err) {
+      if (err instanceof SolveCancelled) return setStatus('clues')
       setErrorMessage(err instanceof Error ? err.message : String(err))
       setStatus('error')
     }
