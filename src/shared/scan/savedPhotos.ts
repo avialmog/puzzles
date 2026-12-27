@@ -1,7 +1,7 @@
 import type { Point } from '../imageProcessing/imageProcessing'
 
 /** Which scan screen a photo belongs to. */
-export type ScanMode = 'sudoku' | 'wordSearch' | 'crossword' | 'arrowCrossword' | 'codeword'
+export type ScanMode = 'sudoku' | 'wordSearch' | 'crossword' | 'arrowCrossword' | 'codeword' | 'hiddenCrossword'
 
 /** The photo a scan screen is working on. `id` is set once it has been saved. */
 export interface LoadedPhoto {

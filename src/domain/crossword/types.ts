@@ -62,7 +62,29 @@ export interface SolveCipherRequest {
   knownLetters: Record<number, string>
 }
 
-export type SolveCrosswordRequest = SolveCluesRequest | SolveCipherRequest
+/** How a crossword without black squares gives its clues; see `hiddenBlack.ts`. */
+export type HiddenKind = 'lines' | 'numbers'
+
+export interface HiddenClue {
+  label: string
+  clue: string
+  /** Black squares in this row or column; only for `lines`, and null when it could not be read. */
+  blacks?: number | null
+}
+
+export interface SolveHiddenRequest {
+  mode: 'hidden'
+  kind: HiddenKind
+  language: PuzzleLanguage
+  rows: number
+  cols: number
+  across: HiddenClue[]
+  down: HiddenClue[]
+  /** `rows` strings in reading order: '#' or a letter where the puzzle prints one, '.' elsewhere. */
+  given: string[]
+}
+
+export type SolveCrosswordRequest = SolveCluesRequest | SolveCipherRequest | SolveHiddenRequest
 
 export interface SolveCrosswordResponse {
   /** `rows` strings, each exactly `cols` characters: '#' for black, uppercase letter otherwise. */

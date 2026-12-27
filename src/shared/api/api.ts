@@ -29,6 +29,9 @@ export function apiUrl(path: string): string {
   return `${base}${path}`
 }
 
+/** Whether this build knows a solver at all, so a screen can say so before anyone presses Solve. */
+export const hasSolver = base !== ''
+
 export const SOLVE_CROSSWORD = '/solve-crossword'
 export const READ_GRID = '/read-grid'
 

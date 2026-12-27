@@ -1,5 +1,5 @@
 import { ALPHABETS, type PuzzleLanguage } from './letters'
-import type { SolveCipherRequest, SolveCluesRequest, SolveCrosswordClue } from './types'
+import type { HiddenClue, SolveCipherRequest, SolveCluesRequest, SolveCrosswordClue, SolveHiddenRequest } from './types'
 
 /**
  * What the model is allowed to write in a cell.
@@ -56,6 +56,51 @@ export function buildCrosswordPrompt(request: SolveCluesRequest): string {
       : []),
     'The clues were read from a photo by software, so a letter here and there may be wrong.',
     `Solve the crossword. The clues and the answers are in ${ALPHABETS[request.language].name}. Every across and down answer must be consistent with the letters it shares with crossing entries.`,
+    letterRule(request.language),
+  ].join('\n')
+}
+
+function formatHiddenClues(clues: HiddenClue[]): string {
+  return clues
+    .map((c) => {
+      const blacks = c.blacks === undefined ? '' : ` [black squares: ${c.blacks ?? 'not readable'}]`
+      return `${c.label}. ${c.clue || UNREAD_CLUE}${blacks}`
+    })
+    .join('\n')
+}
+
+const HIDDEN_RULES = {
+  lines: [
+    'This is an "Italian" crossword. The black squares are not shown and the clues are not numbered.',
+    'There is one line of clues for every row (ACROSS, top to bottom) and every column (DOWN, in reading order). It gives the clues of all answers in that row or column, in order, separated by *, and how many black squares the row or column has.',
+    'Answers in a line are separated by one or more black squares. A single letter between black squares, or at an edge, has no clue but still counts as a white square.',
+    'The number of black squares in every row and column must come out exactly as given; the totals for rows and for columns are the same number.',
+  ],
+  numbers: [
+    'This is a "white" crossword: an ordinary numbered crossword whose black squares and numbers are not shown.',
+    'Place the black squares so that standard numbering gives exactly the clue numbers listed. Going through the white squares in reading order, a square gets the next number if an across answer of 2 or more letters starts there, or a down answer does, or both.',
+    'Every number must be an across start, a down start or both, exactly as the two lists say.',
+  ],
+}
+
+export function buildHiddenPrompt(request: SolveHiddenRequest): string {
+  const givenAny = request.given.some((row) => /[^.]/.test(row))
+  return [
+    `Here is a crossword of ${request.rows} rows by ${request.cols} columns.`,
+    ...HIDDEN_RULES[request.kind],
+    '',
+    ...(givenAny ? ["Squares printed in the puzzle ('#' black, '.' unknown). These are certain:", request.given.join('\n'), ''] : []),
+    'ACROSS clues:',
+    formatHiddenClues(request.across),
+    '',
+    'DOWN clues:',
+    formatHiddenClues(request.down),
+    '',
+    ...(request.language === 'he'
+      ? ['The puzzle reads right to left. Every row above, and every row of your answer, is in reading order: its first cell is the rightmost square on the page, and column 1 is the rightmost column.']
+      : []),
+    'The clues were read from a photo by software, so letters, numbers and separators may be wrong here and there, and the start or end of a line may be cut off.',
+    `Find the black squares and the letters. The clues and the answers are in ${ALPHABETS[request.language].name}. Every across and down answer must agree on the letters they share.`,
     letterRule(request.language),
   ].join('\n')
 }

@@ -9,6 +9,8 @@ import type { CrosswordSlot, SolveCrosswordRequest } from '../../domain/crosswor
 import BackLink from '../../shared/nav/BackLink'
 import { SavedPhotoList, SavePhotoButton } from '../../shared/scan/SavedPhotoControls'
 import { fromFractions, type LoadedPhoto, type SavedPhoto } from '../../shared/scan/savedPhotos'
+import { rotatePhoto } from '../../shared/scan/rotatePhoto'
+import { MAX_GRID, SizeInput } from '../../shared/scan/SizeInput'
 import { solveCrossword } from '../../shared/api/api'
 import { puzzleLanguageFrom } from '../../shared/i18n/puzzleLanguage'
 import { readClueLines, type GridOnPhoto } from '../../shared/scan/readClues'
@@ -17,10 +19,8 @@ import styles from './ScanCrossword.module.css'
 
 const MAX_DISPLAY_WIDTH = 420
 const CELL_PX = 30
-const MIN_SIZE = 3
 /** Detection starts higher: a real crossword is never this small, and tiny grids fit anything. */
 const MIN_DETECTED_SIZE = 5
-const MAX_SIZE = 25
 const DEFAULT_SIZE = 15
 const BLACK_THRESHOLD = 0.5
 
@@ -47,26 +47,6 @@ function parseClues(text: string): Map<number, string> {
     if (clueText) map.set(number, clueText)
   }
   return map
-}
-
-function SizeInput({ id, label, value, onChange }: { id: string; label: string; value: number; onChange: (value: number) => void }) {
-  const clamp = (n: number) => Math.max(MIN_SIZE, Math.min(MAX_SIZE, n))
-  return (
-    <>
-      <label htmlFor={id}>{label}</label>
-      <input
-        key={value}
-        id={id}
-        type="number"
-        min={MIN_SIZE}
-        max={MAX_SIZE}
-        className={styles.sizeInput}
-        defaultValue={value}
-        // On leaving the box, not on every key: typing "14" would pass through 1, which is too small.
-        onBlur={(e) => onChange(clamp(Math.round(Number(e.target.value)) || value))}
-      />
-    </>
-  )
 }
 
 function ScanCrossword() {
@@ -207,7 +187,7 @@ function ScanCrossword() {
         orderCorners(next as [Point, Point, Point, Point]),
         canvas.width,
         MIN_DETECTED_SIZE,
-        MAX_SIZE,
+        MAX_GRID,
       )
       if (detected) {
         setCols(detected.cols)
@@ -218,6 +198,15 @@ function ScanCrossword() {
 
   function handleUndoPoint() {
     setCorners((prev) => prev.slice(0, -1))
+  }
+
+  async function handleRotate() {
+    if (!imageRef.current) return
+    try {
+      loadPhoto({ blob: await rotatePhoto(imageRef.current) })
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err))
+    }
   }
 
   function handleResetAll() {
@@ -394,6 +383,9 @@ function ScanCrossword() {
           <div className={scanStyles.toolbar}>
             <button type="button" className={scanStyles.button} onClick={handleUndoPoint} disabled={corners.length === 0}>
               {t('common.undoPoint')}
+            </button>
+            <button type="button" className={scanStyles.button} onClick={() => void handleRotate()}>
+              {t('common.rotatePhoto')}
             </button>
             <label className={scanStyles.button}>
               {t('common.newPhoto')}

@@ -1,4 +1,4 @@
-import { applyHomography, computeHomography, flattenLighting, resample } from '../imageProcessing/imageProcessing'
+import { applyHomography, computeHomography, cropBuffer, flattenLighting, resample } from '../imageProcessing/imageProcessing'
 import type { PixelBuffer, Point } from '../imageProcessing/imageProcessing'
 import type { GridDims } from '../imageProcessing/alignGrid'
 
@@ -12,15 +12,6 @@ const SIDE_SHARE = 0.7
 const TEXT_SCALE = 0.35
 /** Memory on a phone is limited, so a tall page is read at a lower resolution. */
 const MAX_PIXELS = 7_000_000
-
-function crop(src: PixelBuffer, x0: number, y0: number, width: number, height: number): PixelBuffer {
-  const data = new Uint8ClampedArray(width * height * 4)
-  for (let y = 0; y < height; y++) {
-    const from = ((y0 + y) * src.width + x0) * 4
-    data.set(src.data.subarray(from, from + width * 4), y * width * 4)
-  }
-  return { width, height, data }
-}
 
 /** A stretch of the page from left to right, in pixels. */
 interface Span {
@@ -94,17 +85,11 @@ export function uprightColumns(page: PixelBuffer): PixelBuffer {
   return resample(page, width, height, (x, y) => ({ x: Math.max(0, Math.min(width - 1, x + lean * (y - height / 2))), y }))
 }
 
-/**
- * Splits a page of clues into its printed columns, in reading order.
- *
- * Text readers tend to run straight across neighbouring columns, which mixes two clues in
- * one line. A gap counts as one between columns when it stays clear over most of the page:
- * a heading or a drawing may cross it.
- *
- * With `under`, only columns at least partly below that stretch are kept. The others belong
- * to the facing page, which has clues and headings of its own.
- */
-export function splitColumns(page: PixelBuffer, rightToLeft: boolean, under?: Span): PixelBuffer[] {
+/** The widest gap between two columns of one page, as a share of the clue area. A spine is at least twice this. */
+const MAX_COLUMN_GAP = 0.035
+
+/** Where the printed columns of a page of clues stand, from left to right. */
+export function columnSpans(page: PixelBuffer, rightToLeft: boolean): Span[] {
   const { width, height, data } = page
   const bands = 24
   const bandHeight = Math.floor(height / bands)
@@ -145,14 +130,39 @@ export function splitColumns(page: PixelBuffer, rightToLeft: boolean, under?: Sp
     else joined.push({ ...column })
   }
 
+  return joined.filter((c) => c.to - c.from > width * 0.07)
+}
+
+/**
+ * Splits a page of clues into its printed columns, in reading order.
+ *
+ * Text readers tend to run straight across neighbouring columns, which mixes two clues in
+ * one line. A gap counts as one between columns when it stays clear over most of the page:
+ * a heading or a drawing may cross it.
+ *
+ * With `under`, only the columns below that stretch are kept, and those close beside them: a
+ * grid may be narrower than its clues. Past a wider gap is the facing page, which has clues
+ * and headings of its own.
+ */
+export function splitColumns(page: PixelBuffer, rightToLeft: boolean, under?: Span): PixelBuffer[] {
+  const { width, height } = page
   const pad = Math.round(width * 0.004)
-  const found = joined
-    .filter((c) => c.to - c.from > width * 0.07)
-    .filter((c) => !under || (c.to > under.from && c.from < under.to))
-    .map((c) => {
-      const from = Math.max(0, c.from - pad)
-      return crop(page, from, 0, Math.min(width, c.to + pad) - from, height)
-    })
+  const spans = columnSpans(page, rightToLeft)
+  let first = 0
+  let last = spans.length - 1
+  if (under) {
+    const below = spans.map((c) => c.to > under.from && c.from < under.to)
+    first = below.indexOf(true)
+    last = below.lastIndexOf(true)
+    if (first === -1) return []
+    const near = (left: Span, right: Span) => right.from - left.to < width * MAX_COLUMN_GAP
+    while (first > 0 && near(spans[first - 1], spans[first])) first--
+    while (last < spans.length - 1 && near(spans[last], spans[last + 1])) last++
+  }
+  const found = spans.slice(first, last + 1).map((c) => {
+    const from = Math.max(0, c.from - pad)
+    return cropBuffer(page, from, 0, Math.min(width, c.to + pad) - from, height)
+  })
   return rightToLeft ? found.reverse() : found
 }
 

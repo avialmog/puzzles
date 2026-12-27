@@ -1,4 +1,5 @@
 import { HashRouter, Route, Routes } from 'react-router-dom'
+import HiddenCrossword from './pages/HiddenCrossword/HiddenCrossword'
 import Home from './pages/Home/Home'
 import ScanArrowCrossword from './pages/ScanArrowCrossword/ScanArrowCrossword'
 import ScanCodeword from './pages/ScanCodeword/ScanCodeword'
@@ -22,6 +23,7 @@ function App() {
         <Route path="/word-search" element={<WordSearch />} />
         <Route path="/word-search/scan" element={<ScanWordSearch />} />
         <Route path="/crossword/scan" element={<ScanCrossword />} />
+        <Route path="/hidden-crossword" element={<HiddenCrossword />} />
         <Route path="/arrow-crossword/scan" element={<ScanArrowCrossword />} />
         <Route path="/codeword/scan" element={<ScanCodeword />} />
       </Routes>

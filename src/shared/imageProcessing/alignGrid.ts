@@ -11,6 +11,8 @@ const MARGIN_CELLS = 1.6
 const MAX_SHIFT_CELLS = 0.45
 /** Share of the predicted lines that must be printed before the result is believed. */
 const MIN_COVERAGE = 0.6
+/** The same for a grid with next to nothing in it. Only its lines can score at all, so pale ones will do. */
+const MIN_EMPTY_COVERAGE = 0.3
 /** Above this, there is no point looking for a better fit. */
 const GOOD_COVERAGE = 0.84
 /** How many times to shake a poor fit loose. */
@@ -258,6 +260,7 @@ export function alignGrid(
   tapped: Quad,
   size: number | GridDims,
   hasBlackCells = false,
+  mostlyEmpty = false,
 ): (u: number, v: number) => Point {
   const cells: GridDims = typeof size === 'number' ? { cols: size, rows: size } : size
   const longest = Math.max(cells.cols, cells.rows)
@@ -379,7 +382,7 @@ export function alignGrid(
   // Each direction has to hold up by itself. When a shaken photo has smeared one of them
   // away, the search lines up on columns of digits instead, and the taps are better.
   const weakest = Math.min(lineCoverage(exact, full, best, cells, 'across'), lineCoverage(exact, full, best, cells, 'down'))
-  if (weakest < MIN_COVERAGE) return (u, v) => applyHomography(toSource, u * width, v * height)
+  if (weakest < (mostlyEmpty ? MIN_EMPTY_COVERAGE : MIN_COVERAGE)) return (u, v) => applyHomography(toSource, u * width, v * height)
   // Coarse first, for crossings that are well off, then fine.
   const at = [maps[1], maps[2], exact].reduce((grid, map) => settleCrossings(map, full, grid, cells), shapeMapper(best))
   return (u, v) => {

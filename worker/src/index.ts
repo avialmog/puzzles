@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { cleanSolvedGrid } from '../../src/domain/crossword/letters'
-import { buildCipherPrompt, buildCrosswordPrompt } from '../../src/domain/crossword/promptBuilder'
+import { cleanHiddenGrid } from '../../src/domain/crossword/hiddenBlack'
+import { buildCipherPrompt, buildCrosswordPrompt, buildHiddenPrompt } from '../../src/domain/crossword/promptBuilder'
 import type { SolveCrosswordRequest, SolveCrosswordResponse } from '../../src/domain/crossword/types'
 import { buildVisionPrompt } from '../../src/domain/visionScan/promptBuilder'
 import type { PuzzleType, ReadGridRequest } from '../../src/domain/visionScan/types'
@@ -60,9 +61,19 @@ function json(body: unknown, status: number, cors: Record<string, string>): Resp
 function isValidSolveRequest(body: unknown): body is SolveCrosswordRequest {
   if (!body || typeof body !== 'object') return false
   const b = body as Record<string, unknown>
-  if (typeof b.rows !== 'number' || typeof b.cols !== 'number' || !Array.isArray(b.black)) return false
+  if (typeof b.rows !== 'number' || typeof b.cols !== 'number') return false
   if (b.language !== 'he' && b.language !== 'en') return false
 
+  if (b.mode === 'hidden') {
+    return (
+      (b.kind === 'lines' || b.kind === 'numbers') &&
+      Array.isArray(b.across) &&
+      Array.isArray(b.down) &&
+      Array.isArray(b.given) &&
+      b.given.every((row) => typeof row === 'string')
+    )
+  }
+  if (!Array.isArray(b.black)) return false
   if (b.mode === 'clues') return Array.isArray(b.across) && Array.isArray(b.down)
   if (b.mode === 'cipher') return Array.isArray(b.numbers) && typeof b.knownLetters === 'object' && b.knownLetters !== null
   return false
@@ -108,7 +119,8 @@ function jsonWhenReady(work: Promise<unknown>, cors: Record<string, string>): Re
 // --- handlers --------------------------------------------------------------
 
 async function solveCrossword(body: SolveCrosswordRequest, client: Anthropic): Promise<SolveCrosswordResponse> {
-  const prompt = body.mode === 'cipher' ? buildCipherPrompt(body) : buildCrosswordPrompt(body)
+  const prompt =
+    body.mode === 'hidden' ? buildHiddenPrompt(body) : body.mode === 'cipher' ? buildCipherPrompt(body) : buildCrosswordPrompt(body)
 
   const tool = {
     name: 'submit_crossword_solution',
@@ -145,6 +157,11 @@ async function solveCrossword(body: SolveCrosswordRequest, client: Anthropic): P
   const input = toolUse.input as { grid?: unknown }
   if (!Array.isArray(input.grid) || input.grid.some((row) => typeof row !== 'string')) {
     throw new Error('Model returned a malformed grid')
+  }
+
+  // Here the black squares are part of the answer.
+  if (body.mode === 'hidden') {
+    return { grid: cleanHiddenGrid(body.rows, body.cols, input.grid as string[], body.given, body.language) }
   }
 
   // Trust our own black-cell pattern for structure; only take letters from white cells.

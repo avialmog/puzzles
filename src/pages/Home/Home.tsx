@@ -18,6 +18,7 @@ const MODES: ModeInfo[] = [
 
 const SCAN_ONLY_MODES = [
   { path: '/crossword/scan', key: 'crossword' },
+  { path: '/hidden-crossword', key: 'hiddenCrossword' },
   { path: '/arrow-crossword/scan', key: 'arrowCrossword' },
   { path: '/codeword/scan', key: 'codeword' },
 ]

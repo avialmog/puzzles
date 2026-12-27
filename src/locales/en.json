@@ -27,7 +27,8 @@
     "scanningProgress": "Scanning cell {{current}} / {{total}}…",
     "across": "Across",
     "down": "Down",
-    "solved": "Solved!"
+    "solved": "Solved!",
+    "rotatePhoto": "Rotate photo"
   },
   "savedPhotos": {
     "title": "Photos saved for testing",
@@ -57,7 +58,7 @@
       },
       "crossword": {
         "title": "Crossword",
-        "desc": "Scan a crossword (any style - regular, Italian, challenge) and solve the clues with AI"
+        "desc": "Scan a regular or challenge crossword and solve the clues with AI"
       },
       "arrowCrossword": {
         "title": "Arrow Crossword",
@@ -66,6 +67,10 @@
       "codeword": {
         "title": "Codeword",
         "desc": "Scan a number-substitution cipher crossword and solve it with AI"
+      },
+      "hiddenCrossword": {
+        "title": "Italian & White Crossword",
+        "desc": "Crosswords where you also have to find the black squares"
       }
     }
   },
@@ -168,5 +173,35 @@
     "numberInCell": "Number in this cell",
     "continueToKnown": "Continue to known letters",
     "knownLettersHint": "If the puzzle gives any starter letters (e.g. \"5 = T\"), enter them here. Leave the rest blank."
+  },
+  "hiddenCrossword": {
+    "title": "Italian & White Crossword",
+    "kindHint": "Which kind is it?",
+    "kindLines": "Italian",
+    "kindLinesDesc": "Clues for each row and column, with the number of black squares in brackets",
+    "kindNumbers": "White",
+    "kindNumbersDesc": "Numbered clues, but a grid with no numbers and no black squares",
+    "uploadHint": "Take a photo of the whole page: the grid and its clues together.",
+    "noPhoto": "No photo",
+    "resume": "Continue where I left off",
+    "gridMissing": "The grid is not in the photo",
+    "cluesHint": "Check the clues and fix any mistakes. Each line is a label, a full stop and the clue.",
+    "cluesLinesHint": "The star * separates clues, and the number in brackets is the number of black squares.",
+    "missing": "Clues not read: {{list}}",
+    "noCount": "Number of black squares missing: {{list}}",
+    "totals": "The black squares do not add up: {{across}} by rows, {{down}} by columns. One of the numbers was probably misread.",
+    "toBoard": "Continue to the grid",
+    "editClues": "Back to the clues",
+    "letters": "Letters",
+    "black": "Black squares",
+    "pick": "Tap a square to see its clues.",
+    "countsLeft": "Beside each row and column: how many black squares you marked, out of how many.",
+    "countsDone": "All black squares agree with the clues ✓",
+    "numbersLeft": "The grid now has {{have}} numbers, and the clues have {{want}}.",
+    "numbersDone": "The numbering agrees with the clues ✓",
+    "noSolver": "Automatic solving is not connected on this site yet. You can still solve by hand.",
+    "clearLetters": "Clear all",
+    "confirmClear": "Erase everything you filled in?",
+    "reading": "Reading the photo…"
   }
 }

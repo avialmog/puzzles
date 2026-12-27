@@ -83,3 +83,20 @@ export function cleanSolvedGrid(black: boolean[][], modelGrid: string[], languag
       .join(''),
   )
 }
+
+const NUMERAL_ONES = ['', ...'אבגדהוזחט']
+const NUMERAL_TENS = ['', ...'יכלמ']
+
+/** 1 -> א, 11 -> יא, 15 -> טו: how a Hebrew puzzle labels its rows. Good up to 49. */
+export function hebrewNumeral(n: number): string {
+  // 15 and 16 would spell out part of the divine name, so they are written 9+6 and 9+7.
+  if (n === 15) return 'טו'
+  if (n === 16) return 'טז'
+  return NUMERAL_TENS[Math.floor(n / 10)] + NUMERAL_ONES[n % 10]
+}
+
+/** The number a Hebrew label stands for, or 0 for letters that are no such label. */
+export function hebrewNumeralValue(label: string): number {
+  for (let n = 1; n < 50; n++) if (hebrewNumeral(n) === label) return n
+  return 0
+}

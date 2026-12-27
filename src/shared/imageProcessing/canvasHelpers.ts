@@ -77,9 +77,11 @@ export function warpGridFromImage(
   dims: GridDims,
   cellPx: number,
   hasBlackCells = false,
+  /** For a grid that is still blank but for a few marks. */
+  mostlyEmpty = false,
 ): { grid: PixelBuffer; corners: Quad } {
   const { buffer, tapped, factor } = sourceQuad(img, displayCorners, displayWidth)
-  const { grid, at } = warpGrid(buffer, tapped, dims, cellPx, hasBlackCells)
+  const { grid, at } = warpGrid(buffer, tapped, dims, cellPx, hasBlackCells, mostlyEmpty)
   return { grid, corners: scalePoints<Quad>([at(0, 0), at(1, 0), at(1, 1), at(0, 1)], 1 / factor) }
 }
 
@@ -90,12 +92,14 @@ export function sourceQuad(img: HTMLImageElement, displayCorners: Quad, displayW
   return { buffer, tapped: scalePoints(displayCorners, factor), factor }
 }
 
-function warpGrid(buffer: PixelBuffer, tapped: Quad, dims: GridDims, cellPx: number, hasBlackCells: boolean) {
+function warpGrid(buffer: PixelBuffer, tapped: Quad, dims: GridDims, cellPx: number, hasBlackCells: boolean, mostlyEmpty = false) {
   const width = dims.cols * cellPx
   const height = dims.rows * cellPx
-  const gridToImage = alignGrid(buffer, tapped, dims, hasBlackCells)
+  const gridToImage = alignGrid(buffer, tapped, dims, hasBlackCells, mostlyEmpty)
   const warped = resample(buffer, width, height, (x, y) => gridToImage(x / width, y / height))
-  return { grid: flattenLighting(warped, hasBlackCells ? undefined : cellPx), at: gridToImage }
+  // Small black marks inside a cell must not be evened out as if they were shadows.
+  const patch = hasBlackCells ? undefined : mostlyEmpty ? cellPx * 3 : cellPx
+  return { grid: flattenLighting(warped, patch), at: gridToImage }
 }
 
 /** Best-effort auto-detect of a square grid's cell count, read from the original image. */

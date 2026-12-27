@@ -806,3 +806,16 @@ export function estimateGridDims(
     .filter((p) => p.cols % best.cols === 0 && p.rows % best.rows === 0 && p.score >= best.score * 0.9)
     .reduce((a, b) => (b.cols * b.rows > a.cols * a.rows ? b : a))
 }
+
+/** Cuts a rectangle out of a buffer. Whatever lies outside it comes out white. */
+export function cropBuffer(src: PixelBuffer, x0: number, y0: number, width: number, height: number): PixelBuffer {
+  const data = new Uint8ClampedArray(width * height * 4).fill(255)
+  const from = Math.max(0, -x0)
+  const to = Math.min(width, src.width - x0)
+  for (let y = 0; y < height; y++) {
+    if (y0 + y < 0 || y0 + y >= src.height || to <= from) continue
+    const row = (y0 + y) * src.width
+    data.set(src.data.subarray((row + x0 + from) * 4, (row + x0 + to) * 4), (y * width + from) * 4)
+  }
+  return { width, height, data }
+}
