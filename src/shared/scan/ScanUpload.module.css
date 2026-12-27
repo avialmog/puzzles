@@ -85,7 +85,8 @@
   cursor: not-allowed;
 }
 
-.primary {
+.primary,
+.button.primary:hover:not(:disabled) {
   background: var(--accent);
   color: var(--accent-contrast);
   border-color: var(--accent);
